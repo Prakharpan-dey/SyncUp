@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'firebase_options.dart';
@@ -20,6 +23,7 @@ import 'features/tasks/di/task_providers.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  _useBundledFonts();
   final objectBoxStore = await ObjectBoxStore.create();
   final prefs = await SharedPreferences.getInstance();
 
@@ -60,6 +64,23 @@ void main() async {
     ],
     child: const SyncUpApp(),
   ));
+}
+
+/// The fonts ship with the app. Fetched on first use, a first launch without a
+/// connection showed every screen in the system font.
+void _useBundledFonts() {
+  GoogleFonts.config.allowRuntimeFetching = false;
+  LicenseRegistry.addLicense(() async* {
+    for (final (family, file) in const [
+      ('Archivo', 'Archivo'),
+      ('Big Shoulders', 'BigShoulders'),
+      ('DM Mono', 'DMMono'),
+      ('JetBrains Mono', 'JetBrainsMono'),
+    ]) {
+      yield LicenseEntryWithLineBreaks([family],
+          await rootBundle.loadString('assets/google_fonts/$file-OFL.txt'));
+    }
+  });
 }
 
 class SyncUpApp extends ConsumerStatefulWidget {

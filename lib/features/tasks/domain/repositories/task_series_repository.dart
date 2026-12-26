@@ -1,6 +1,7 @@
 import 'package:fpdart/fpdart.dart';
 
 import '../../../../core/error/failures.dart';
+import '../../../../core/sync/pull_merge.dart';
 import '../entities/task_series.dart';
 
 abstract interface class TaskSeriesRepository {
@@ -20,4 +21,8 @@ abstract interface class TaskSeriesRepository {
   /// Brings the server's copy of [userId]'s repeating rules down to the
   /// device. For a signed-in account only. True when anything changed.
   Future<Either<Failure, bool>> pullFromServer(String userId);
+
+  /// As [TaskRepository.applyRemote], for the rules.
+  PullResult applyRemote(String userId, List<TaskSeries> all,
+      {required bool full, Set<String> deleted = const {}});
 }

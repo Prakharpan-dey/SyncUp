@@ -118,3 +118,12 @@ First test build. Plan tasks, track attendance, keep your streak and share your 
 • Attendance now syncs to your account, so it's there after a reinstall or on a new phone
 • New look: the SyncUp logo and a fresh cobalt-and-lime theme
 ```
+
+**1.0.2**
+```
+• Open SyncUp and use it without a connection, and sign out without one too
+• Changes made offline are kept until they reach your account, even if you close the app
+• A bad connection no longer signs you out
+• Profile now shows anything that couldn't sync, and why
+• Sharing a phone? Each person sees only their own tasks, friends and reminders
+```

@@ -29,6 +29,7 @@ class LocalDataEraser {
       _remove(TaskOB_.userId.equals(userId));
       _remove(TaskSeriesOB_.userId.equals(userId));
       _remove(SyncQueueItemOB_.ownerId.equals(userId));
+      _remove(SyncStateOB_.userId.equals(userId));
     });
   }
 

@@ -1,5 +1,6 @@
 import 'package:fpdart/fpdart.dart' hide Task;
 import '../../../../core/error/failures.dart';
+import '../../../../core/sync/pull_merge.dart';
 import '../entities/task.dart';
 
 abstract interface class TaskRepository {
@@ -25,4 +26,9 @@ abstract interface class TaskRepository {
   /// Brings the server's copy of [userId]'s tasks down to the device. For a
   /// signed-in account only. True when anything on the device changed.
   Future<Either<Failure, bool>> pullFromServer(String userId);
+
+  /// Merges what the server sent into this phone's tasks: everything there is
+  /// with [full], otherwise only what changed, with what is gone in [deleted].
+  PullResult applyRemote(String userId, List<Task> all,
+      {required bool full, Set<String> deleted = const {}});
 }

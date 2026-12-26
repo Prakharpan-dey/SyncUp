@@ -6,8 +6,9 @@ import 'package:go_router/go_router.dart';
 
 /// Routes incoming deep links into the app.
 ///
-/// Handles two shapes, both mapping to the same in-app route:
-/// `syncup://groups/join/{token}` and `https://syncup.app/groups/join/{token}`.
+/// Only the `syncup://` scheme, as in `syncup://groups/join/{token}`. The app
+/// used to claim https://syncup.app as well, a domain that is not ours: whoever
+/// has it could have had links open in here, tokens and all.
 ///
 /// Covers both the cold-start link (app launched by the link) and links that
 /// arrive while the app is already running.
@@ -45,26 +46,13 @@ class DeepLinkHandler {
 
   /// Maps an incoming URI to an in-app route, or null if it isn't one we own.
   ///
-  /// The custom scheme puts the first segment in the host and the rest in path
-  /// segments, while the https form puts everything in path segments —
-  /// normalize both before matching.
-  /// The only web host whose links this app will act on.
-  ///
-  /// The manifest's verified App Link filter is already scoped to it, so the OS
-  /// will not hand us another domain's link — but `toRoute` is also reachable
-  /// from anything that produces a URI, and honouring `https://anywhere/groups/
-  /// join/x` as a genuine invite is not a decision worth leaving implicit.
-  static const _webHost = 'syncup.app';
-
+  /// The scheme's first segment arrives as the host and the rest as the path.
   @visibleForTesting
   static String? toRoute(Uri uri) {
-    final isCustomScheme = uri.scheme == 'syncup';
-    final isOwnWebLink =
-        (uri.scheme == 'https' || uri.scheme == 'http') && uri.host == _webHost;
-    if (!isCustomScheme && !isOwnWebLink) return null;
+    if (uri.scheme != 'syncup') return null;
 
     final segments = <String>[
-      if (isCustomScheme && uri.host.isNotEmpty) uri.host,
+      uri.host,
       ...uri.pathSegments,
     ].where((s) => s.isNotEmpty).toList();
 

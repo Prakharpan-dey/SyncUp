@@ -17,6 +17,7 @@ import 'package:objectbox_flutter_libs/objectbox_flutter_libs.dart';
 import 'core/storage/models/attendance_session_ob.dart';
 import 'core/storage/models/subject_ob.dart';
 import 'core/storage/models/sync_queue_item_ob.dart';
+import 'core/storage/models/sync_state_ob.dart';
 import 'core/storage/models/task_ob.dart';
 import 'core/storage/models/task_series_ob.dart';
 
@@ -431,6 +432,35 @@ final _entities = <obx_int.ModelEntity>[
     relations: <obx_int.ModelRelation>[],
     backlinks: <obx_int.ModelBacklink>[],
   ),
+  obx_int.ModelEntity(
+    id: const obx_int.IdUid(6, 4512527591831604073),
+    name: 'SyncStateOB',
+    lastPropertyId: const obx_int.IdUid(3, 3676618144261987112),
+    flags: 0,
+    properties: <obx_int.ModelProperty>[
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(1, 6468337589177414651),
+        name: 'obId',
+        type: 6,
+        flags: 1,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(2, 7097526644513395463),
+        name: 'userId',
+        type: 9,
+        flags: 2080,
+        indexId: const obx_int.IdUid(5, 8091342929106438029),
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(3, 3676618144261987112),
+        name: 'cursor',
+        type: 9,
+        flags: 0,
+      ),
+    ],
+    relations: <obx_int.ModelRelation>[],
+    backlinks: <obx_int.ModelBacklink>[],
+  ),
 ];
 
 /// Shortcut for [obx.Store.new] that passes [getObjectBoxModel] and for Flutter
@@ -476,8 +506,8 @@ obx_int.ModelDefinition getObjectBoxModel() {
     // Typically, this is done with `dart run build_runner build`.
     generatorVersion: obx_int.GeneratorVersion.v2025_12_16,
     entities: _entities,
-    lastEntityId: const obx_int.IdUid(5, 6068920260359004829),
-    lastIndexId: const obx_int.IdUid(4, 6774363322577663843),
+    lastEntityId: const obx_int.IdUid(6, 4512527591831604073),
+    lastIndexId: const obx_int.IdUid(5, 8091342929106438029),
     lastRelationId: const obx_int.IdUid(0, 0),
     lastSequenceId: const obx_int.IdUid(0, 0),
     retiredEntityUids: const [],
@@ -1007,6 +1037,48 @@ obx_int.ModelDefinition getObjectBoxModel() {
         return object;
       },
     ),
+    SyncStateOB: obx_int.EntityDefinition<SyncStateOB>(
+      model: _entities[5],
+      toOneRelations: (SyncStateOB object) => [],
+      toManyRelations: (SyncStateOB object) => {},
+      getId: (SyncStateOB object) => object.obId,
+      setId: (SyncStateOB object, int id) {
+        object.obId = id;
+      },
+      objectToFB: (SyncStateOB object, fb.Builder fbb) {
+        final userIdOffset = fbb.writeString(object.userId);
+        final cursorOffset = fbb.writeString(object.cursor);
+        fbb.startTable(4);
+        fbb.addInt64(0, object.obId);
+        fbb.addOffset(1, userIdOffset);
+        fbb.addOffset(2, cursorOffset);
+        fbb.finish(fbb.endTable());
+        return object.obId;
+      },
+      objectFromFB: (obx.Store store, ByteData fbData) {
+        final buffer = fb.BufferContext(fbData);
+        final rootOffset = buffer.derefObject(0);
+        final obIdParam = const fb.Int64Reader().vTableGet(
+          buffer,
+          rootOffset,
+          4,
+          0,
+        );
+        final userIdParam = const fb.StringReader(
+          asciiOptimization: true,
+        ).vTableGet(buffer, rootOffset, 6, '');
+        final cursorParam = const fb.StringReader(
+          asciiOptimization: true,
+        ).vTableGet(buffer, rootOffset, 8, '');
+        final object = SyncStateOB(
+          obId: obIdParam,
+          userId: userIdParam,
+          cursor: cursorParam,
+        );
+
+        return object;
+      },
+    ),
   };
 
   return obx_int.ModelDefinition(model, bindings);
@@ -1317,5 +1389,23 @@ class TaskSeriesOB_ {
   /// See [TaskSeriesOB.createdAt].
   static final createdAt = obx.QueryDateProperty<TaskSeriesOB>(
     _entities[4].properties[15],
+  );
+}
+
+/// [SyncStateOB] entity fields to define ObjectBox queries.
+class SyncStateOB_ {
+  /// See [SyncStateOB.obId].
+  static final obId = obx.QueryIntegerProperty<SyncStateOB>(
+    _entities[5].properties[0],
+  );
+
+  /// See [SyncStateOB.userId].
+  static final userId = obx.QueryStringProperty<SyncStateOB>(
+    _entities[5].properties[1],
+  );
+
+  /// See [SyncStateOB.cursor].
+  static final cursor = obx.QueryStringProperty<SyncStateOB>(
+    _entities[5].properties[2],
   );
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:syncup/core/auth/guest_session.dart';
 import 'package:syncup/features/auth/presentation/screens/sign_in_screen.dart';
 import 'package:syncup/features/auth/presentation/viewmodels/auth_viewmodel.dart';
 
@@ -14,9 +15,15 @@ class _FixedAuth extends AuthViewModel {
       AuthState(status: AuthStatus.unauthenticated, error: message);
 }
 
+class _NotGuest extends GuestSession {
+  @override
+  String? build() => null;
+}
+
 void main() {
   Future<void> open(WidgetTester tester, String message) async {
     final container = ProviderContainer(overrides: [
+      guestSessionProvider.overrideWith(_NotGuest.new),
       authViewModelProvider.overrideWith(() => _FixedAuth(message)),
     ]);
     addTearDown(container.dispose);

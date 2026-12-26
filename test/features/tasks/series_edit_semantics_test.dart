@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart' hide Task;
+import 'package:syncup/core/sync/pull_merge.dart';
 import 'package:syncup/core/error/failures.dart';
 import 'package:syncup/features/tasks/di/task_providers.dart';
 import 'package:syncup/features/tasks/domain/entities/task.dart';
@@ -59,6 +60,11 @@ class _FakeTaskRepo implements TaskRepository {
   @override
   Future<Either<Failure, bool>> pullFromServer(String userId) async =>
       const Right(false);
+
+  @override
+  PullResult applyRemote(String userId, List<Task> all,
+          {required bool full, Set<String> deleted = const {}}) =>
+      (changed: false, skipped: false);
 }
 
 class _FakeSeriesRepo implements TaskSeriesRepository {
@@ -90,6 +96,11 @@ class _FakeSeriesRepo implements TaskSeriesRepository {
   @override
   Future<Either<Failure, bool>> pullFromServer(String userId) async =>
       const Right(false);
+
+  @override
+  PullResult applyRemote(String userId, List<TaskSeries> all,
+          {required bool full, Set<String> deleted = const {}}) =>
+      (changed: false, skipped: false);
 }
 
 /// Seeds the task list and neutralises the reload, which would otherwise pull

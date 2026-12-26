@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:syncup/core/auth/guest_session.dart';
 import 'package:syncup/core/error/failures.dart';
 import 'package:syncup/features/auth/di/auth_providers.dart';
 import 'package:syncup/features/auth/domain/repositories/auth_repositories.dart';
@@ -12,6 +13,11 @@ import '../../helpers/pump.dart';
 
 class _MockAuthRepo extends Mock implements AuthRepository {}
 
+class _NotGuest extends GuestSession {
+  @override
+  String? build() => null;
+}
+
 void main() {
   late _MockAuthRepo repo;
   late ProviderContainer container;
@@ -19,7 +25,9 @@ void main() {
   setUp(() {
     repo = _MockAuthRepo();
     container = ProviderContainer(
-      overrides: [authRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        guestSessionProvider.overrideWith(_NotGuest.new),
+       authRepositoryProvider.overrideWithValue(repo)],
     );
   });
 

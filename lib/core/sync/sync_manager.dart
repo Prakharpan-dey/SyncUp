@@ -10,6 +10,7 @@ import 'package:syncup/objectbox.g.dart';
 import '../storage/models/attendance_session_ob.dart';
 import '../storage/models/subject_ob.dart';
 import '../storage/models/sync_queue_item_ob.dart';
+import '../storage/models/sync_state_ob.dart';
 import '../storage/models/task_ob.dart';
 import '../storage/models/task_series_ob.dart';
 import '../storage/object_box_store.dart';
@@ -516,6 +517,29 @@ class SyncManager {
           i.entityId,
       };
 
+  // ── How far downloads have got ──
+
+  /// Where [userId]'s next download can start from, or null for the beginning.
+  String? cursorFor(String userId) =>
+      _row<SyncStateOB>(SyncStateOB_.userId.equals(userId))?.cursor;
+
+  /// Call in the same transaction as saving what came with it.
+  void saveCursor(String userId, String cursor) {
+    final row = _row<SyncStateOB>(SyncStateOB_.userId.equals(userId)) ??
+        SyncStateOB(userId: userId, cursor: cursor);
+    _store.box<SyncStateOB>().put(row..cursor = cursor);
+  }
+
+  /// Makes [userId]'s next download a complete one.
+  void forgetCursor(String userId) {
+    final row = _row<SyncStateOB>(SyncStateOB_.userId.equals(userId));
+    if (row != null) _store.box<SyncStateOB>().remove(row.obId);
+  }
+
+  /// Runs [save] as one step: all of it is kept, or none.
+  T saveTogether<T>(T Function() save) =>
+      _store.store.runInTransaction(TxMode.write, save);
+
   // ── What the server turned down ──
 
   List<SyncQueueItemOB> _itemsFor(Condition<SyncQueueItemOB> where) {
@@ -722,6 +746,9 @@ class SyncManager {
         if (_itemsFor(SyncQueueItemOB_.entityId.equals(id)).isEmpty) {
           _markSynced(change.entityType, id);
         }
+        // The server's version has not changed, so asking for changes would
+        // never bring it. Everything will.
+        forgetCursor(ownerId);
         return;
       }
 

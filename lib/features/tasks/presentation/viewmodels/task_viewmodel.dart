@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/auth/current_user.dart';
+import '../../../../core/sync/server_changes.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/theme/theme_mode_provider.dart';
@@ -236,13 +237,9 @@ class TaskViewModel extends Notifier<TaskListState> {
   }
 
   Future<bool> _pull(String userId) async {
-    // Rules first: generation reads their watermarks, and without the rules
-    // it would have nothing to fill in.
-    final series =
-        await ref.read(taskSeriesRepositoryProvider).pullFromServer(userId);
-    final tasks = await ref.read(taskRepositoryProvider).pullFromServer(userId);
-    if (series.isRight() && tasks.isRight()) _savePullTime(userId);
-    return series.getOrElse((_) => false) | tasks.getOrElse((_) => false);
+    final result = await ref.read(serverChangesProvider).pull(userId);
+    if (result.isRight()) _savePullTime(userId);
+    return result.getOrElse((_) => false);
   }
 
   Future<void> _readLocal(String userId) async {

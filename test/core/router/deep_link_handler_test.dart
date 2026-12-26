@@ -5,18 +5,9 @@ void main() {
   String? route(String uri) => DeepLinkHandler.toRoute(Uri.parse(uri));
 
   group('group invites', () {
-    /// The custom scheme puts the first segment in the host and the rest in
-    /// path segments; the https form puts everything in path segments. Both
-    /// must normalize to the same in-app route.
+    /// The scheme's first segment arrives as the host and the rest as the path.
     test('resolves the custom scheme', () {
       expect(route('syncup://groups/join/abc123'), '/groups/join/abc123');
-    });
-
-    test('resolves the https form identically', () {
-      expect(
-        route('https://syncup.app/groups/join/abc123'),
-        '/groups/join/abc123',
-      );
     });
 
     test('rejects an invite with no token', () {
@@ -66,6 +57,12 @@ void main() {
   group('links that are not ours', () {
     test('ignores an unrelated host', () {
       expect(route('https://example.com/groups/join/abc'), isNull);
+    });
+
+    /// Not our domain, however much it looks like it.
+    test('ignores syncup.app', () {
+      expect(route('https://syncup.app/groups/join/abc'), isNull);
+      expect(route('http://syncup.app/auth/reset-password?token=t'), isNull);
     });
 
     test('ignores an empty URI', () {

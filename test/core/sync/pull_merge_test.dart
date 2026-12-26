@@ -73,4 +73,99 @@ void main() {
     );
     expect(plan.take, isEmpty);
   });
+
+  test('leaves a row it already has as it is', () {
+    final plan = planPull(
+      local: [local('a')],
+      remote: [remote('a')],
+      queued: const {},
+    );
+    expect(plan.take, isEmpty);
+    expect(plan.skipped, isFalse);
+  });
+
+  group('only what changed', () {
+    /// The mistake that would empty the phone.
+    test('a row that is not mentioned is unchanged, not gone', () {
+      final plan = planPull(
+        local: [local('a'), local('b')],
+        remote: [remote('b', at: later)],
+        queued: const {},
+        full: false,
+      );
+      expect(plan.take, {'b'});
+      expect(plan.remove, isEmpty);
+    });
+
+    test('what is listed as deleted goes', () {
+      final plan = planPull(
+        local: [local('a'), local('b')],
+        remote: const [],
+        queued: const {},
+        full: false,
+        deleted: {'a', 'never-here'},
+      );
+      expect(plan.remove, {'a'});
+      expect(plan.skipped, isFalse);
+    });
+
+    test('unless it holds the only copy of something', () {
+      final plan = planPull(
+        local: [local('a', synced: false)],
+        remote: const [],
+        queued: const {},
+        full: false,
+        deleted: {'a'},
+      );
+      expect(plan.remove, isEmpty);
+    });
+
+    test('deleted and put back: it stays', () {
+      final plan = planPull(
+        local: [local('a')],
+        remote: [remote('a', at: later)],
+        queued: const {},
+        full: false,
+        deleted: {'a'},
+      );
+      expect(plan.take, {'a'});
+      expect(plan.remove, isEmpty);
+    });
+  });
+
+  group('says when something has to be offered again', () {
+    for (final full in [true, false]) {
+      test('a change passed over for one waiting here (full: $full)', () {
+        final plan = planPull(
+          local: [local('a')],
+          remote: [remote('a', at: later)],
+          queued: {'a'},
+          full: full,
+        );
+        expect(plan.skipped, isTrue);
+      });
+
+      test('a delete passed over too (full: $full)', () {
+        final plan = planPull(
+          local: [local('a')],
+          remote: const [],
+          queued: {'a'},
+          full: full,
+          deleted: {'a'},
+        );
+        expect(plan.remove, isEmpty);
+        expect(plan.skipped, isTrue);
+      });
+    }
+
+    test('not for a change here that nothing came in for', () {
+      final plan = planPull(
+        local: [local('a')],
+        remote: const [],
+        queued: {'a'},
+        full: false,
+      );
+      expect(plan.skipped, isFalse);
+    });
+  });
 }

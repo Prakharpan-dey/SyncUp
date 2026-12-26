@@ -96,9 +96,19 @@ class TaskSeriesRepositoryImpl implements TaskSeriesRepository {
     final remote = [
       for (final json in await _remote.getSeries(userId))
         TaskSeriesDto.fromJson(json).toDomain(),
-    ].where((s) => s.userId == userId).toList();
+    ];
+    return applyRemote(userId, remote, full: true).changed;
+  }
 
-    // Nothing below waits, so the queue cannot change under it.
+  @override
+  PullResult applyRemote(
+    String userId,
+    List<TaskSeries> all, {
+    required bool full,
+    Set<String> deleted = const {},
+  }) {
+    final remote = all.where((s) => s.userId == userId).toList();
+
     _syncManager.claimDeletes(userId, 'task_series', remote.map((s) => s.id));
     final q = _box.query(TaskSeriesOB_.userId.equals(userId)).build();
     final local = q.find();
@@ -111,8 +121,12 @@ class TaskSeriesRepositoryImpl implements TaskSeriesRepository {
       ],
       remote: [for (final s in remote) (id: s.id, updatedAt: s.updatedAt)],
       queued: _syncManager.queuedEntityIds('task_series'),
+      full: full,
+      deleted: deleted,
     );
-    if (plan.take.isEmpty && plan.remove.isEmpty) return false;
+    if (plan.take.isEmpty && plan.remove.isEmpty) {
+      return (changed: false, skipped: plan.skipped);
+    }
 
     _store.store.runInTransaction(TxMode.write, () {
       for (final s in remote) {
@@ -123,7 +137,7 @@ class TaskSeriesRepositoryImpl implements TaskSeriesRepository {
           if (plan.remove.contains(o.id)) o.obId,
       ]);
     });
-    return true;
+    return (changed: true, skipped: plan.skipped);
   }
 
   @override

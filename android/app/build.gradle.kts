@@ -1,5 +1,6 @@
 import java.util.Properties
 import java.io.FileInputStream
+import java.util.Base64
 
 plugins {
     id("com.android.application")
@@ -70,6 +71,33 @@ android {
                 signingConfigs.getByName("debug")
             }
         }
+    }
+}
+
+// A release has to be told where the server is. Without it the app falls back to
+// an address that only exists on a developer's emulator, and the build used to
+// succeed all the same: installed on a phone, nothing in it could connect.
+//
+// Flutter passes each --dart-define base64-encoded in the `dart-defines` property.
+val apiBaseUrl = (project.findProperty("dart-defines") as String?)
+    .orEmpty()
+    .split(",")
+    .filter { it.isNotBlank() }
+    .map { String(Base64.getDecoder().decode(it)) }
+    .firstOrNull { it.startsWith("API_BASE_URL=") }
+    ?.substringAfter("=")
+    .orEmpty()
+
+gradle.taskGraph.whenReady {
+    val isRelease = allTasks.any {
+        it.project == project && it.name in setOf("assembleRelease", "bundleRelease")
+    }
+    if (isRelease && !apiBaseUrl.startsWith("https://")) {
+        throw GradleException(
+            "A release build needs the server's address, starting with https://. " +
+                (if (apiBaseUrl.isEmpty()) "None was given." else "Got \"$apiBaseUrl\".") +
+                " Add: --dart-define=API_BASE_URL=https://api.zeusdotdev.app"
+        )
     }
 }
 

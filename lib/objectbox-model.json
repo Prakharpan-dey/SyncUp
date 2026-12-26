@@ -350,10 +350,36 @@
         }
       ],
       "relations": []
+    },
+    {
+      "id": "6:4512527591831604073",
+      "lastPropertyId": "3:3676618144261987112",
+      "name": "SyncStateOB",
+      "properties": [
+        {
+          "id": "1:6468337589177414651",
+          "name": "obId",
+          "type": 6,
+          "flags": 1
+        },
+        {
+          "id": "2:7097526644513395463",
+          "name": "userId",
+          "indexId": "5:8091342929106438029",
+          "type": 9,
+          "flags": 2080
+        },
+        {
+          "id": "3:3676618144261987112",
+          "name": "cursor",
+          "type": 9
+        }
+      ],
+      "relations": []
     }
   ],
-  "lastEntityId": "5:6068920260359004829",
-  "lastIndexId": "4:6774363322577663843",
+  "lastEntityId": "6:4512527591831604073",
+  "lastIndexId": "5:8091342929106438029",
   "lastRelationId": "0:0",
   "lastSequenceId": "0:0",
   "modelVersion": 5,

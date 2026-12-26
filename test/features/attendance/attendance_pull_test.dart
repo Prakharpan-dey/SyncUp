@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:syncup/core/sync/server_changes.dart';
 import 'package:syncup/core/error/failures.dart';
 import 'package:syncup/core/theme/theme_mode_provider.dart';
 import 'package:syncup/features/attendance/di/attendance_providers.dart';
@@ -11,6 +12,8 @@ import 'package:syncup/features/attendance/domain/repositories/attendance_reposi
 import 'package:syncup/features/attendance/presentation/viewmodels/attendance_viewmodel.dart';
 import 'package:syncup/features/auth/domain/entities/user.dart';
 import 'package:syncup/features/auth/presentation/viewmodels/auth_viewmodel.dart';
+
+class _MockChanges extends Mock implements ServerChanges {}
 
 class _MockAttendanceRepo extends Mock implements AttendanceRepository {}
 
@@ -48,9 +51,12 @@ final dbms = Subject(
 void main() {
   late _MockAttendanceRepo repo;
   late SharedPreferences prefs;
+  late _MockChanges changes;
 
   setUp(() async {
     repo = _MockAttendanceRepo();
+    changes = _MockChanges();
+    when(() => changes.pull(any())).thenAnswer((_) async => const Right(false));
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
     when(() => repo.getSessionsForSubject(any()))
@@ -60,6 +66,7 @@ void main() {
   ProviderContainer make(AuthViewModel Function() auth) {
     final c = ProviderContainer(overrides: [
       attendanceRepositoryProvider.overrideWithValue(repo),
+      serverChangesProvider.overrideWithValue(changes),
       sharedPrefsProvider.overrideWithValue(prefs),
       authViewModelProvider.overrideWith(auth),
     ]);
@@ -86,13 +93,14 @@ void main() {
     // Repaired and freshly pulled: a plain load now stays on the device.
     await c.read(attendanceViewModelProvider.notifier).loadSubjects(userId);
     verifyNever(() => repo.pullFromServer(userId, repairIds: true));
-    verifyNever(() => repo.pullFromServer(userId, repairIds: false));
+    verifyNever(() => changes.pull(any()));
 
     // Pull-to-refresh always asks, without repairing again.
     await c
         .read(attendanceViewModelProvider.notifier)
         .loadSubjects(userId, refresh: true);
-    verify(() => repo.pullFromServer(userId, repairIds: false)).called(1);
+    verify(() => changes.pull(userId)).called(1);
+    verifyNever(() => repo.pullFromServer(userId, repairIds: true));
   });
 
   test('a failed pull leaves the repair to try again next time', () async {
@@ -115,5 +123,6 @@ void main() {
     await c.read(attendanceViewModelProvider.notifier).loadSubjects(userId);
 
     verifyNever(() => repo.pullFromServer(any(), repairIds: any(named: 'repairIds')));
+    verifyNever(() => changes.pull(any()));
   });
 }

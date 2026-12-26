@@ -336,7 +336,18 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
           AttendanceSessionDto.fromJson(j).toDomain(),
     ];
 
-    // Nothing below waits, so the queue cannot change under it.
+    return applyRemote(userId, remote, everySession, full: true).changed;
+  }
+
+  @override
+  PullResult applyRemote(
+    String userId,
+    List<Subject> remote,
+    List<AttendanceSession> everySession, {
+    required bool full,
+    Set<String> deletedSubjects = const {},
+    Set<String> deletedSessions = const {},
+  }) {
     return _store.store.runInTransaction(TxMode.write, () {
       _syncManager.claimDeletes(userId, 'subject', remote.map((s) => s.id));
       _syncManager.claimDeletes(
@@ -349,6 +360,8 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
         ],
         remote: [for (final s in remote) (id: s.id, updatedAt: s.updatedAt)],
         queued: _syncManager.queuedEntityIds('subject'),
+        full: full,
+        deleted: deletedSubjects,
       );
       _subjectBox.putMany([
         for (final s in remote)
@@ -376,6 +389,8 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
           for (final s in remoteSessions) (id: s.id, updatedAt: s.updatedAt),
         ],
         queued: _syncManager.queuedEntityIds('attendance_session'),
+        full: full,
+        deleted: deletedSessions,
       );
       _sessionBox.putMany([
         for (final s in remoteSessions)
@@ -388,10 +403,15 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
             o.obId,
       ]);
 
-      return subjects.take.isNotEmpty ||
-          subjects.remove.isNotEmpty ||
-          sessions.take.isNotEmpty ||
-          sessions.remove.isNotEmpty;
+      return (
+        changed: subjects.take.isNotEmpty ||
+            subjects.remove.isNotEmpty ||
+            sessions.take.isNotEmpty ||
+            sessions.remove.isNotEmpty,
+        skipped: subjects.skipped ||
+            sessions.skipped ||
+            remoteSessions.length < everySession.length,
+      );
     });
   }
 }

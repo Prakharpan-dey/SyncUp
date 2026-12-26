@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/auth/current_user.dart';
+import '../../../../core/sync/server_changes.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/error/failures.dart';
@@ -117,9 +118,11 @@ class AttendanceViewModel extends Notifier<AttendanceState> {
     if (running != null && running.userId == userId) return running.result;
 
     late final Future<Either<Failure, bool>> result;
-    result = ref
-        .read(attendanceRepositoryProvider)
-        .pullFromServer(userId, repairIds: repairIds)
+    result = (repairIds
+            ? ref
+                .read(attendanceRepositoryProvider)
+                .pullFromServer(userId, repairIds: true)
+            : ref.read(serverChangesProvider).pull(userId))
         .whenComplete(() {
       if (identical(_pulling?.result, result)) _pulling = null;
     });
