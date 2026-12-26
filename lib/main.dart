@@ -16,6 +16,7 @@ import 'core/storage/object_box_store.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_mode_provider.dart';
 import 'features/auth/presentation/viewmodels/auth_viewmodel.dart';
+import 'features/tasks/di/task_providers.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -71,14 +72,37 @@ class SyncUpApp extends ConsumerStatefulWidget {
 class _SyncUpAppState extends ConsumerState<SyncUpApp> {
   DeepLinkHandler? _deepLinks;
 
+  /// Coming back to the app is a good moment to send anything still waiting: a
+  /// change of network while it was in the background goes unnoticed.
+  late final AppLifecycleListener _lifecycle;
+  late final StreamSubscription<bool> _online;
+
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        unawaited(ref.read(syncManagerProvider).processQueue());
+        unawaited(
+            ref.read(authViewModelProvider.notifier).refreshUserIfStale());
+        unawaited(ref.read(pendingSignOutsProvider).deliver());
+      },
+    );
+    // Opened or signed out offline: catch up as soon as there is a connection.
+    _online = ref
+        .read(connectivityServiceProvider)
+        .onConnectivityChanged
+        .where((online) => online)
+        .listen((_) {
+      unawaited(ref.read(authViewModelProvider.notifier).refreshUserIfStale());
+      unawaited(ref.read(pendingSignOutsProvider).deliver());
+    });
     Future.microtask(() async {
       await ref.read(authInterceptorProvider).loadToken();
       await ref
           .read(authViewModelProvider.notifier)
-          .checkAuthStatus();
+          .restoreSession();
+      unawaited(ref.read(pendingSignOutsProvider).deliver());
 
       // Started after auth resolves so the router's redirect sees the real
       // state — otherwise an invite link would bounce to sign-in.
@@ -92,18 +116,33 @@ class _SyncUpAppState extends ConsumerState<SyncUpApp> {
       }
     });
 
-    // A user who signs in later still needs their device registered.
+    // Signed in, whether just now or restored at launch: register the device, and
+    // send whatever was still waiting when the app was last closed.
     ref.listenManual(authViewModelProvider, (previous, next) {
+      // Signed out on purpose. When a session merely runs out it is still their
+      // phone, and their reminders are worth having.
+      final justSignedOut = next.status == AuthStatus.unauthenticated &&
+          previous != null &&
+          previous.status != AuthStatus.unauthenticated &&
+          previous.status != AuthStatus.initial &&
+          next.error != sessionExpiredMessage;
+      if (justSignedOut) {
+        unawaited(ref.read(taskNotificationSchedulerProvider).clear());
+      }
+
       final justSignedIn = previous?.status != AuthStatus.authenticated &&
           next.status == AuthStatus.authenticated;
       if (justSignedIn) {
         unawaited(ref.read(pushServiceProvider).start());
+        unawaited(ref.read(syncManagerProvider).processQueue());
       }
     });
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    _online.cancel();
     _deepLinks?.dispose();
     super.dispose();
   }

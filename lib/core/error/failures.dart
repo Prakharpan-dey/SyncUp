@@ -17,6 +17,13 @@ sealed class Failure extends Equatable {
     this.fieldErrors = const {},
   });
 
+  /// The server could not be reached or could not cope, so it has not said
+  /// anything about the request itself.
+  bool get isTemporary {
+    final status = statusCode;
+    return status == null || status == 408 || status == 429 || status >= 500;
+  }
+
   @override
   List<Object?> get props => [message, statusCode, fieldErrors];
 }

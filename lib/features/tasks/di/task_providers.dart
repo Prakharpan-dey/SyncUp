@@ -21,7 +21,6 @@ final taskRepositoryProvider = Provider<TaskRepository>((ref) =>
     ref.watch(taskRemoteDataSourceProvider),
     ref.watch(objectBoxStoreProvider),
     ref.watch(syncManagerProvider),
-    ref.watch(connectivityServiceProvider),
   ));
 
 final createTaskUseCaseProvider = Provider((ref) =>
@@ -40,7 +39,6 @@ final taskSeriesRepositoryProvider = Provider<TaskSeriesRepository>((ref) =>
     ref.watch(taskSeriesRemoteDataSourceProvider),
     ref.watch(objectBoxStoreProvider),
     ref.watch(syncManagerProvider),
-    ref.watch(connectivityServiceProvider),
   ));
 
 final generateOccurrencesUseCaseProvider = Provider((ref) =>

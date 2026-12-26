@@ -8,7 +8,6 @@ class AppConstants {
   static const Duration refreshTokenExpiry = Duration(days: 30);
 
   static const int syncBatchSize = 5;
-  static const int syncMaxRetries = 3;
   static const Duration syncMinDelay = Duration(milliseconds: 500);
 
   static const int defaultThresholdPct = 75;

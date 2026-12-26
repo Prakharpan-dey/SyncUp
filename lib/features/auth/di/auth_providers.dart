@@ -20,6 +20,7 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
     ref.watch(secureStorageProvider),
     ref.watch(deviceLabelServiceProvider),
     ref.watch(authInterceptorProvider),
+    ref.watch(pendingSignOutsProvider),
   );
 });
 

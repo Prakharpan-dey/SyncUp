@@ -1,5 +1,7 @@
 import 'package:dio/dio.dart';
 
+import '../../../../core/network/auth_interceptor.dart';
+
 class AttendanceRemoteDataSource {
   final Dio _dio;
   AttendanceRemoteDataSource(this._dio);
@@ -15,41 +17,18 @@ class AttendanceRemoteDataSource {
   // --- Subjects ---
 
   Future<List<Map<String, dynamic>>> getSubjects(String userId) async {
-    // The account comes from the token; the server ignores any user_id.
-    final res = await _dio.get('/subjects');
+    // The account comes from the token; the interceptor checks it is this one.
+    final res = await _dio.get('/subjects',
+        options: Options(extra: {AuthInterceptor.ownerKey: userId}));
     return _list(res.data);
-  }
-
-  Future<Map<String, dynamic>> createSubject(
-      Map<String, dynamic> data) async {
-    final res = await _dio.post('/subjects', data: data);
-    return res.data as Map<String, dynamic>;
-  }
-
-  Future<Map<String, dynamic>> updateSubject(
-      String subjectId, Map<String, dynamic> data) async {
-    final res = await _dio.patch('/subjects/$subjectId', data: data);
-    return res.data as Map<String, dynamic>;
-  }
-
-  Future<void> deleteSubject(String subjectId) async {
-    await _dio.delete('/subjects/$subjectId');
   }
 
   // --- Sessions ---
 
-  Future<List<Map<String, dynamic>>> getSessions(String subjectId) async {
-    final res = await _dio.get('/subjects/$subjectId/sessions');
+  Future<List<Map<String, dynamic>>> getSessions(
+      String userId, String subjectId) async {
+    final res = await _dio.get('/subjects/$subjectId/sessions',
+        options: Options(extra: {AuthInterceptor.ownerKey: userId}));
     return _list(res.data);
-  }
-
-  Future<Map<String, dynamic>> logSession(
-      String subjectId, Map<String, dynamic> data) async {
-    final res = await _dio.post('/subjects/$subjectId/sessions', data: data);
-    return res.data as Map<String, dynamic>;
-  }
-
-  Future<void> deleteSession(String subjectId, String sessionId) async {
-    await _dio.delete('/subjects/$subjectId/sessions/$sessionId');
   }
 }

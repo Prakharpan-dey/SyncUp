@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/auth/current_user.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/date_helpers.dart';
+import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../../di/task_providers.dart';
 import '../../domain/entities/task.dart';
@@ -224,8 +225,7 @@ class _TaskSeriesEditScreenState extends ConsumerState<TaskSeriesEditScreen> {
                   labelText: 'Task Title',
                   prefixIcon: Icon(Icons.title_rounded),
                 ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Title is required' : null,
+                validator: Validators.taskTitle,
                 textCapitalization: TextCapitalization.sentences,
                 enabled: !_saving,
               ),

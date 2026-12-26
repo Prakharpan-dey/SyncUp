@@ -1,9 +1,7 @@
-import 'dart:async';
 import 'package:fpdart/fpdart.dart' hide Task, Order;
 import 'package:syncup/core/error/failures.dart';
 import 'package:syncup/core/storage/models/task_ob.dart';
 import 'package:syncup/core/storage/object_box_store.dart';
-import 'package:syncup/core/sync/connectivity_service.dart';
 import 'package:syncup/core/sync/pull_merge.dart';
 import 'package:syncup/core/sync/sync_manager.dart';
 import 'package:syncup/features/tasks/data/datasources/task_remote_datasource.dart';
@@ -16,10 +14,8 @@ class TaskRepositoryImpl implements TaskRepository {
   final TaskRemoteDataSource _remote;
   final ObjectBoxStore _store;
   final SyncManager _syncManager;
-  final ConnectivityService _connectivity;
 
-  TaskRepositoryImpl(
-      this._remote, this._store, this._syncManager, this._connectivity);
+  TaskRepositoryImpl(this._remote, this._store, this._syncManager);
 
   // helpers
 
@@ -72,74 +68,32 @@ class TaskRepositoryImpl implements TaskRepository {
     );
   }
 
-  /// Fire-and-forget: saves locally first, then tries remote in background.
-  /// Never blocks the caller on network I/O.
-  void _pushOrEnqueueAsync({
-    required String operationType,
+  void _queue(
+    String operationType, {
+    required String? ownerId,
     required String entityId,
     required Map<String, dynamic> payload,
-    required Future<void> Function() remoteFn,
-  }) {
-    // Run async without awaiting — local save already done by caller
-    () async {
-      _inFlight.add(entityId);
-      try {
-        if (await _connectivity.checkConnectivity()) {
-          try {
-            await remoteFn();
-            // Mark as synced
-            final q = _box.query(TaskOB_.id.equals(entityId)).build();
-            final local = q.findFirst();
-            q.close();
-            if (local != null) {
-              local.isSynced = true;
-              _box.put(local);
-            }
-          } catch (_) {
-            await _syncManager.enqueue(
-              operationType: operationType,
-              entityType: 'task',
-              entityId: entityId,
-              payload: payload,
-            );
-          }
-        } else {
-          await _syncManager.enqueue(
-            operationType: operationType,
-            entityType: 'task',
-            entityId: entityId,
-            payload: payload,
-          );
-        }
-      } finally {
-        _inFlight.remove(entityId);
-      }
-    }();
-  }
-
-  /// Ids with a direct push under way: not in the outbox, not on the server
-  /// yet. A pull leaves them alone, exactly like queued ones.
-  final _inFlight = <String>{};
-
-  /// Pending days of a deleted repeating task, removed here with no upload of
-  /// their own: the server drops them when the series delete lands. Until it
-  /// has, a pull would find them still on the server and bring them back —
-  /// the repeating task looked impossible to delete.
-  final _removedLocally = <String>{};
+  }) =>
+      _syncManager.enqueue(
+        ownerId: ownerId,
+        operationType: operationType,
+        entityType: 'task',
+        entityId: entityId,
+        payload: payload,
+      );
 
   // interface methods 
 
   @override
   Future<Either<Failure, Task>> createTask(Task task) async {
     try {
-      _box.put(_domainToOb(task));
-      final json = TaskDto.fromDomain(task).toJson();
-      _pushOrEnqueueAsync(
-        operationType: 'CREATE',
-        entityId: task.id,
-        payload: json,
-        remoteFn: () => _remote.createTask(json),
-      );
+      _syncManager.commit(() {
+        _box.put(_domainToOb(task));
+        _queue('CREATE',
+            ownerId: task.userId,
+            entityId: task.id,
+            payload: TaskDto.fromDomain(task).toJson());
+      });
       return Right(task);
     } catch (e) {
       return Left(CacheFailure(e.toString()));
@@ -163,25 +117,20 @@ class TaskRepositoryImpl implements TaskRepository {
 
   /// Writes a batch of generated occurrences and queues them for upload.
   ///
-  /// Deliberately not `createTask` in a loop: that fires one immediate HTTP POST
-  /// per occurrence, so a first run would open fourteen concurrent connections.
-  /// Enqueuing straight to the outbox lets SyncManager chunk and pace them, and
-  /// it already preserves order.
+  /// All in one step, so closing the app partway cannot leave half a fortnight.
   @override
   Future<Either<Failure, List<Task>>> createOccurrences(List<Task> tasks) async {
     if (tasks.isEmpty) return const Right([]);
     try {
-      _box.putMany(tasks.map((t) => _domainToOb(t)).toList());
-
-      for (final task in tasks) {
-        await _syncManager.enqueue(
-          operationType: 'CREATE',
-          entityType: 'task',
-          entityId: task.id,
-          payload: TaskDto.fromDomain(task).toJson(),
-        );
-      }
-      unawaited(_syncManager.processQueue());
+      _syncManager.commit(() {
+        _box.putMany(tasks.map((t) => _domainToOb(t)).toList());
+        for (final task in tasks) {
+          _queue('CREATE',
+              ownerId: task.userId,
+              entityId: task.id,
+              payload: TaskDto.fromDomain(task).toJson());
+        }
+      });
 
       return Right(tasks);
     } catch (e) {
@@ -235,14 +184,13 @@ class TaskRepositoryImpl implements TaskRepository {
   Future<Either<Failure, Task>> updateTask(Task task) async {
     try {
       final updated = task.copyWith(updatedAt: DateTime.now());
-      _box.put(_domainToOb(updated));
-      final json = TaskDto.fromDomain(updated).toJson();
-      _pushOrEnqueueAsync(
-        operationType: 'UPDATE',
-        entityId: task.id,
-        payload: json,
-        remoteFn: () => _remote.updateTask(task.id, json),
-      );
+      _syncManager.commit(() {
+        _box.put(_domainToOb(updated));
+        _queue('UPDATE',
+            ownerId: task.userId,
+            entityId: task.id,
+            payload: TaskDto.fromDomain(updated).toEditJson());
+      });
       return Right(updated);
     } catch (e) {
       return Left(CacheFailure(e.toString()));
@@ -259,18 +207,21 @@ class TaskRepositoryImpl implements TaskRepository {
         updatedAt: DateTime.now(),
       );
 
-      _box.put(_domainToOb(toggled));
       // TOGGLE, not UPDATE: the update endpoint cannot change status, so a
-      // PATCH here left the server's copy pending forever. Replaying a toggle
-      // offline is safe because the queue preserves order — completing and
-      // un-completing while offline replays as two flips and lands where the
-      // device already is.
-      _pushOrEnqueueAsync(
-        operationType: 'TOGGLE',
-        entityId: task.id,
-        payload: const {},
-        remoteFn: () => _remote.toggleTask(task.id),
-      );
+      // PATCH here left the server's copy pending forever. It says which state
+      // is wanted rather than "flip it", because the queue may send it twice,
+      // and when it was ticked, because that may be long before it is sent.
+      _syncManager.commit(() {
+        _box.put(_domainToOb(toggled));
+        _queue('TOGGLE',
+            ownerId: task.userId,
+            entityId: task.id,
+            payload: {
+              'completed': isNowCompleted,
+              if (toggled.completedAt != null)
+                'completed_at': toggled.completedAt!.toUtc().toIso8601String(),
+            });
+      });
       return Right(toggled);
     } catch (e) {
       return Left(CacheFailure(e.toString()));
@@ -292,7 +243,6 @@ class TaskRepositoryImpl implements TaskRepository {
           completed.add(row);
         } else {
           pending.add(row.obId);
-          _removedLocally.add(row.id);
         }
       }
       _box.removeMany(pending);
@@ -309,14 +259,12 @@ class TaskRepositoryImpl implements TaskRepository {
       final q = _box.query(TaskOB_.id.equals(taskId)).build();
       final local = q.findFirst();
       q.close();
-      if (local != null) _box.remove(local.obId);
 
-      _pushOrEnqueueAsync(
-        operationType: 'DELETE',
-        entityId: taskId,
-        payload: {'id': taskId},
-        remoteFn: () => _remote.deleteTask(taskId),
-      );
+      _syncManager.commit(() {
+        if (local != null) _box.remove(local.obId);
+        _queue('DELETE',
+            ownerId: local?.userId, entityId: taskId, payload: {'id': taskId});
+      });
       return const Right(null);
     } catch (e) {
       return Left(CacheFailure(e.toString()));
@@ -326,34 +274,48 @@ class TaskRepositoryImpl implements TaskRepository {
   @override
   Future<Either<Failure, bool>> pullFromServer(String userId) async {
     try {
-      final remote = [
-        for (final json in await _remote.getTasks())
-          TaskDto.fromJson(json).toDomain(),
-      ].where((t) => t.userId == userId).toList();
+      return Right(await _syncManager.download((_) => _pull(userId)));
+    } catch (e) {
+      return Left(ServerFailure(e.toString()));
+    }
+  }
 
-      final q = _box.query(TaskOB_.userId.equals(userId)).build();
-      final local = q.find();
-      q.close();
+  Future<bool> _pull(String userId) async {
+    final remote = [
+      for (final json in await _remote.getTasks(userId))
+        TaskDto.fromJson(json).toDomain(),
+    ].where((t) => t.userId == userId).toList();
 
-      final plan = planPull(
-        local: [
-          for (final o in local)
-            (id: o.id, isSynced: o.isSynced, updatedAt: o.updatedAt),
-        ],
-        remote: [for (final t in remote) (id: t.id, updatedAt: t.updatedAt)],
-        queued: {
-          ..._syncManager.queuedEntityIds('task'),
-          ..._inFlight,
-          ..._removedLocally,
-        },
-      );
-      // Gone from the server too: nothing left to guard against.
-      final remoteIds = {for (final t in remote) t.id};
-      _removedLocally.removeWhere((id) => !remoteIds.contains(id));
-      if (plan.take.isEmpty && plan.remove.isEmpty) return const Right(false);
+    // Nothing below waits, so the queue cannot change under it.
+    _syncManager.claimDeletes(userId, 'task', remote.map((t) => t.id));
+    _syncManager.claimDeletes(userId, 'task_series',
+        remote.map((t) => t.seriesId).whereType<String>());
+    final q = _box.query(TaskOB_.userId.equals(userId)).build();
+    final local = q.find();
+    q.close();
 
-      final taken = remote.where((t) => plan.take.contains(t.id)).toList();
-      final existing = _obIdsFor(taken.map((t) => t.id));
+    // The days of a deleted repeating task are removed here with no upload of
+    // their own: the server drops them when it hears about the series. Until
+    // then they are still in its list, and taking them would bring them back.
+    final deletedSeries = _syncManager.queuedDeletes('task_series');
+
+    final plan = planPull(
+      local: [
+        for (final o in local)
+          (id: o.id, isSynced: o.isSynced, updatedAt: o.updatedAt),
+      ],
+      remote: [for (final t in remote) (id: t.id, updatedAt: t.updatedAt)],
+      queued: {
+        ..._syncManager.queuedEntityIds('task'),
+        for (final t in remote)
+          if (deletedSeries.contains(t.seriesId)) t.id,
+      },
+    );
+    if (plan.take.isEmpty && plan.remove.isEmpty) return false;
+
+    final taken = remote.where((t) => plan.take.contains(t.id)).toList();
+    final existing = _obIdsFor(taken.map((t) => t.id));
+    _store.store.runInTransaction(TxMode.write, () {
       _box.putMany([
         for (final t in taken)
           _toOb(t, obId: existing[t.id] ?? 0, isSynced: true),
@@ -362,10 +324,8 @@ class TaskRepositoryImpl implements TaskRepository {
         for (final o in local)
           if (plan.remove.contains(o.id)) o.obId,
       ]);
-      return const Right(true);
-    } catch (e) {
-      return Left(ServerFailure(e.toString()));
-    }
+    });
+    return true;
   }
 
   /// ObjectBox ids of the rows already stored under [ids], in one query.

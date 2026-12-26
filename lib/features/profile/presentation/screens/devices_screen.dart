@@ -103,10 +103,17 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
     );
 
     if (confirmed != true || !mounted) return;
+    if (!ref.read(connectivityServiceProvider).isOnline) {
+      _snack('You are offline. Connect to sign out your other devices.');
+      return;
+    }
 
-    await ref.read(authRepositoryProvider).logoutAll();
-    // The local session is cleared regardless of the server's answer, so send
-    // them to sign-in either way rather than leaving a dead-looking app.
+    final result = await ref.read(authRepositoryProvider).logoutAll();
+    if (!mounted) return;
+    if (result.isLeft()) {
+      _snack('Nothing was signed out. Please try again.');
+      return;
+    }
     await ref.read(authViewModelProvider.notifier).checkAuthStatus();
     if (mounted) context.go('/auth/sign-in');
   }

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import '../auth/pending_sign_outs.dart';
 import '../network/auth_interceptor.dart';
 import '../network/dio_client.dart';
 import '../storage/object_box_store.dart';
@@ -9,6 +10,11 @@ import '../sync/sync_manager.dart';
 // --- Secure Storage ---
 final secureStorageProvider = Provider<FlutterSecureStorage>((ref) {
   return const FlutterSecureStorage();
+});
+
+// --- Sign-outs still to be delivered ---
+final pendingSignOutsProvider = Provider<PendingSignOuts>((ref) {
+  return PendingSignOuts(ref.watch(secureStorageProvider));
 });
 
 // --- Auth Interceptor ---

@@ -28,7 +28,7 @@ class TaskDto {
     updatedAt: json['updated_at'],
   );
 
-  /// The wire payload for `POST /tasks` and `PATCH /tasks/:id`.
+  /// The wire payload for `POST /tasks`. For an edit, see [toEditJson].
   ///
   /// Optional fields are omitted when unset rather than sent as null: the API
   /// validates them with Zod `.optional()`, which accepts an absent key but
@@ -45,6 +45,20 @@ class TaskDto {
     if (seriesId != null) 'series_id': seriesId,
     if (dueTime != null) 'due_time': dueTime,
     if (sharingOverride != null) 'sharing_override': sharingOverride,
+  };
+
+  /// The wire payload for `PATCH /tasks/:id`: as [toJson], with null for the
+  /// fields that are empty. Leaving them out means "unchanged" there, so a time
+  /// that was removed came straight back with the next download.
+  ///
+  /// `sharing_override` and `series_id` are still left out when empty. The app
+  /// has no way to clear them, so a blank could only be a gap in this phone's
+  /// copy, and sending it would make a private task visible to friends.
+  Map<String, dynamic> toEditJson() => {
+    'description': null,
+    'due_date': null,
+    'due_time': null,
+    ...toJson(),
   };
 
   Task toDomain() => Task(

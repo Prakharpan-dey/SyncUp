@@ -25,7 +25,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     // The auth state is shared by every auth screen. An error from the one
     // before (a wrong password on sign-in) is not about this screen.
     Future.microtask(() {
-      if (mounted) ref.read(authViewModelProvider.notifier).clearErrors();
+      if (!mounted) return;
+      // Except the reason they were brought here, which was wiped before it
+      // could be read.
+      if (ref.read(authViewModelProvider).error == sessionExpiredMessage) return;
+      ref.read(authViewModelProvider.notifier).clearErrors();
     });
   }
 

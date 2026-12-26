@@ -27,6 +27,9 @@ abstract interface class AuthRepository {
     required String newEmail,
     required String password,
   });
+  /// Who this phone is signed in as, without asking the server. Null if no one.
+  Future<User?> savedSession();
+
   Future<Either<Failure, User?>> getCurrentUser();
 
   /// Re-sends the verification link. Resolves to true if already verified.

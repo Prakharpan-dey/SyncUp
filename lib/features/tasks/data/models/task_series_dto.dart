@@ -59,6 +59,16 @@ class TaskSeriesDto {
         if (generatedThrough != null) 'generated_through': generatedThrough,
       };
 
+  /// As [toJson], with null for the fields an edit can empty: see
+  /// [TaskDto.toEditJson]. Never `generated_through`, which marks how far days
+  /// have been filled in. Without it, days that were deleted would return.
+  Map<String, dynamic> toEditJson() => {
+        'description': null,
+        'due_time': null,
+        'ends_on': null,
+        ...toJson(),
+      };
+
   TaskSeries toDomain() => TaskSeries(
         id: id,
         userId: userId,

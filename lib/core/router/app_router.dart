@@ -34,6 +34,7 @@ import '../../features/profile/presentation/screens/change_password_screen.dart'
 import '../../features/profile/presentation/screens/delete_account_screen.dart';
 import '../../features/profile/presentation/screens/devices_screen.dart';
 import '../../features/profile/presentation/screens/blocked_users_screen.dart';
+import '../../features/profile/presentation/screens/unsynced_screen.dart';
 import '../theme/app_colors.dart';
 import '../theme/neo_brutalism.dart';
 import '../widgets/offline_banner.dart';
@@ -69,6 +70,7 @@ const _accountOnlyPrefixes = [
   '/profile/change-password',
   '/profile/devices',
   '/profile/blocked',
+  '/profile/unsynced',
 ];
 
 bool _requiresAccount(String location) =>
@@ -375,6 +377,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     path: 'devices',
                     name: RouteNames.devices,
                     builder: (ctx, state) => const DevicesScreen(),
+                  ),
+                  GoRoute(
+                    path: 'unsynced',
+                    name: RouteNames.unsynced,
+                    builder: (ctx, state) => const UnsyncedScreen(),
                   ),
                   GoRoute(
                     path: 'blocked',

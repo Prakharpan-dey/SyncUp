@@ -6,6 +6,7 @@ import '../../../notifications/di/notification_providers.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/neo_brutalism.dart';
 import '../../../../core/utils/date_helpers.dart';
+import '../../../../core/utils/validators.dart';
 import '../../domain/entities/task.dart';
 import '../viewmodels/task_viewmodel.dart';
 import '../widgets/repeat_picker.dart';
@@ -127,11 +128,7 @@ class _TaskCreateScreenState extends ConsumerState<TaskCreateScreen> {
                   labelText: 'Task Title',
                   prefixIcon: Icon(Icons.title_rounded),
                 ),
-                validator: (v) {
-                  if (v == null || v.trim().isEmpty) return 'Title is required';
-                  if (v.length > 255) return 'Too long';
-                  return null;
-                },
+                validator: Validators.taskTitle,
                 textCapitalization: TextCapitalization.sentences,
                 enabled: !isLoading,
               ),
@@ -143,6 +140,7 @@ class _TaskCreateScreenState extends ConsumerState<TaskCreateScreen> {
                   labelText: 'Description (optional)',
                   prefixIcon: Icon(Icons.notes_rounded),
                 ),
+                validator: Validators.taskDescription,
                 maxLines: 3,
                 textCapitalization: TextCapitalization.sentences,
                 enabled: !isLoading,

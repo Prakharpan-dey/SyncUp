@@ -10,8 +10,16 @@ class OfflineBanner extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final connectivity = ref.watch(connectivityServiceProvider);
-    final isOffline = !connectivity.isOnline;
 
+    // Listens, rather than reading it once: the banner used to change only if
+    // something else happened to redraw the screen.
+    return StreamBuilder<bool>(
+      stream: connectivity.onConnectivityChanged,
+      builder: (context, _) => _banner(context, !connectivity.isOnline),
+    );
+  }
+
+  Widget _banner(BuildContext context, bool isOffline) {
     return AnimatedSize(
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeInOut,

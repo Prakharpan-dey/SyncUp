@@ -29,7 +29,25 @@ class Validators {
 
   static String? taskTitle(String? value) {
     if (value == null || value.trim().isEmpty) return 'Title is required';
-    if (value.length > 255) return 'Too long';
-    return null;
+    return _atMost(255, value);
+  }
+
+  static String? taskDescription(String? value) => _atMost(5000, value);
+
+  static String? subjectName(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Subject name is required';
+    }
+    return _atMost(150, value);
+  }
+
+  static String? subjectCode(String? value) => _atMost(30, value);
+
+  /// The server's limits. Past them it refuses the whole item, which by then is
+  /// already saved here, so it has to be caught in the form.
+  static String? _atMost(int max, String? value) {
+    final over = (value?.trim().length ?? 0) - max;
+    if (over <= 0) return null;
+    return 'Too long by $over ${over == 1 ? 'character' : 'characters'}';
   }
 }

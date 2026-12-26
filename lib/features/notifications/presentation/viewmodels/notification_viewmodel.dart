@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/auth/current_user.dart';
 import '../../domain/entities/app_notification.dart';
 import '../../di/notification_providers.dart';
 import 'dart:convert';
@@ -37,7 +39,11 @@ class NotificationState {
 
 class NotificationViewModel extends Notifier<NotificationState> {
   @override
-  NotificationState build() => const NotificationState();
+  NotificationState build() {
+    // Starts afresh for each person who signs in: see [currentUserIdProvider].
+    ref.watch(currentUserIdProvider);
+    return const NotificationState();
+  }
 
   /// Reminders the phone fired itself are listed as `local:<task id>`.
   static const _kLocalPrefix = 'local:';
@@ -48,10 +54,13 @@ class NotificationViewModel extends Notifier<NotificationState> {
   static const _kLocalDismissedKey = 'local_reminders_dismissed';
 
   Future<void> loadNotifications() async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(isLoading: true, error: null);
     final local = await _localReminders();
+    if (!samePerson()) return;
     final result =
         await ref.read(notificationRepositoryProvider).getNotifications();
+    if (!samePerson()) return;
     result.fold(
       // Offline, still show what the device itself knows about.
       (f) => _publish(
@@ -68,6 +77,7 @@ class NotificationViewModel extends Notifier<NotificationState> {
   }
 
   Future<void> markAsRead(String id) async {
+    final samePerson = ref.samePerson();
     if (id.startsWith(_kLocalPrefix)) {
       await _addIds(_kLocalReadKey, [id]);
       _markRead((n) => n.id == id);
@@ -75,6 +85,7 @@ class NotificationViewModel extends Notifier<NotificationState> {
     }
     final result =
         await ref.read(markNotificationReadUseCaseProvider)(id);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (_) => _markRead((n) => n.id == id),
@@ -86,6 +97,7 @@ class NotificationViewModel extends Notifier<NotificationState> {
   /// Swiping used to only mark it read. The card slid off, but the
   /// notification stayed in the list and was back the next time it opened.
   Future<void> dismiss(String id) async {
+    final samePerson = ref.samePerson();
     final gone = state.notifications.where((n) => n.id == id).firstOrNull;
     if (gone == null) return;
     // Straight away: a swiped card must leave the list the moment it goes.
@@ -97,6 +109,7 @@ class NotificationViewModel extends Notifier<NotificationState> {
     }
     final result =
         await ref.read(notificationRepositoryProvider).deleteNotification(id);
+    if (!samePerson()) return;
     // Put it back rather than pretend: it would reappear on the next load.
     result.fold(
       (f) => _publish(_merge([...state.notifications, gone], const []),
@@ -110,10 +123,12 @@ class NotificationViewModel extends Notifier<NotificationState> {
   /// It used to mark everything read and keep it, so the whole list was
   /// still there, dimmed, every time the screen opened.
   Future<void> clearAll() async {
+    final samePerson = ref.samePerson();
     final all = state.notifications;
     await _addIds(_kLocalDismissedKey, _localIds(all));
 
     final result = await ref.read(notificationRepositoryProvider).clearAll();
+    if (!samePerson()) return;
     result.fold(
       (f) => _publish(
         all.where((n) => !n.id.startsWith(_kLocalPrefix)).toList(),

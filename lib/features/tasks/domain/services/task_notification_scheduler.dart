@@ -27,6 +27,25 @@ class TaskNotificationScheduler {
 
   TaskNotificationScheduler(this._notifications);
 
+  /// One change to the reminders at a time.
+  Future<void> _last = Future.value();
+
+  /// Counts [clear]s, so a [sync] under way knows to stop.
+  int _cleared = 0;
+
+  /// Cancels every reminder. For signing out: they show task titles, and would
+  /// go on doing so to whoever has the phone next.
+  Future<void> clear() {
+    _cleared++;
+    return _last = _last.then((_) async {
+      try {
+        await _notifications.cancelAll();
+      } catch (e) {
+        debugPrint('TaskNotificationScheduler: clear failed: $e');
+      }
+    });
+  }
+
   /// The reminders [tasks] should currently have, soonest first.
   ///
   /// Pure, so the policy is testable without a plugin.
@@ -85,7 +104,23 @@ class TaskNotificationScheduler {
     List<Task> tasks, {
     required bool remindersEnabled,
     DateTime? now,
+  }) {
+    final cleared = _cleared;
+    return _last = _last.then((_) => _sync(
+          tasks,
+          remindersEnabled: remindersEnabled,
+          now: now,
+          isStale: () => cleared != _cleared,
+        ));
+  }
+
+  Future<void> _sync(
+    List<Task> tasks, {
+    required bool remindersEnabled,
+    required bool Function() isStale,
+    DateTime? now,
   }) async {
+    if (isStale()) return;
     final wanted = desired(tasks, remindersEnabled: remindersEnabled, now: now);
     final wantedById = {for (final t in wanted) notificationIdFor(t.id): t};
 
@@ -100,6 +135,7 @@ class TaskNotificationScheduler {
       }
 
       for (final entry in wantedById.entries) {
+        if (isStale()) return;
         if (pendingIds.contains(entry.key)) continue;
         final task = entry.value;
         await _notifications.scheduleAt(

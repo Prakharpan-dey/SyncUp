@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/auth/current_user.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/neo_brutalism.dart';
+import '../../../../core/utils/validators.dart';
 import '../viewmodels/attendance_viewmodel.dart';
 
 class SubjectCreateScreen extends ConsumerStatefulWidget {
@@ -68,12 +69,7 @@ class _SubjectCreateScreenState extends ConsumerState<SubjectCreateScreen> {
                 hintText: 'e.g. Data Structures',
                 prefixIcon: Icon(Icons.book_rounded),
               ),
-              validator: (v) {
-                if (v == null || v.trim().isEmpty) {
-                  return 'Subject name is required';
-                }
-                return null;
-              },
+              validator: Validators.subjectName,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
             ),
@@ -93,6 +89,7 @@ class _SubjectCreateScreenState extends ConsumerState<SubjectCreateScreen> {
                 hintText: 'e.g. CS201',
                 prefixIcon: Icon(Icons.tag_rounded),
               ),
+              validator: Validators.subjectCode,
               textCapitalization: TextCapitalization.characters,
               textInputAction: TextInputAction.done,
             ),

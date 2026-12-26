@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/auth/di/auth_providers.dart';
+import '../../features/auth/presentation/viewmodels/auth_viewmodel.dart';
 import '../../features/social/presentation/viewmodels/social_viewmodel.dart';
 import '../auth/current_user.dart';
 import '../router/app_router.dart';
@@ -53,19 +54,33 @@ class PushService {
   StreamSubscription<RemoteMessage>? _opened;
   bool _started = false;
 
-  PushService(this._ref);
+  /// Stands in for Firebase in tests, where there is none.
+  final FirebaseMessaging? _testMessaging;
 
-  bool get _firebaseAvailable => Firebase.apps.isNotEmpty;
+  PushService(this._ref, {@visibleForTesting FirebaseMessaging? messaging})
+      : _testMessaging = messaging;
+
+  FirebaseMessaging get _messaging =>
+      _testMessaging ?? FirebaseMessaging.instance;
+
+  bool get _firebaseAvailable =>
+      _testMessaging != null || Firebase.apps.isNotEmpty;
 
   /// Registers this device and starts listening for messages.
   ///
-  /// Call after sign-in. Safe to call repeatedly — later calls are no-ops.
+  /// Call after every sign-in. Listening starts once, but each person has to be
+  /// registered: the second one to sign in got no notifications until the app
+  /// was restarted.
   Future<void> start() async {
-    if (_started || !_firebaseAvailable) return;
+    if (!_firebaseAvailable) return;
+    if (_started) {
+      await _registerCurrentToken(_messaging);
+      return;
+    }
     _started = true;
 
     try {
-      final messaging = FirebaseMessaging.instance;
+      final messaging = _messaging;
 
       // Permission is requested separately and deliberately later (see
       // NotificationPermissionHandler); asking here would mean a system prompt
@@ -78,6 +93,7 @@ class PushService {
       }
       if (settings.authorizationStatus == AuthorizationStatus.denied) {
         debugPrint('Push: permission denied, skipping registration');
+        _started = false;
         return;
       }
 
@@ -151,7 +167,13 @@ class PushService {
   }
 
   Future<void> _registerCurrentToken(FirebaseMessaging messaging) async {
-    final token = await messaging.getToken();
+    final String? token;
+    try {
+      token = await messaging.getToken();
+    } catch (e) {
+      debugPrint('Push: could not read token: $e');
+      return;
+    }
     if (token == null) {
       debugPrint('Push: no FCM token available');
       return;
@@ -160,6 +182,10 @@ class PushService {
   }
 
   Future<void> _registerToken(String token) async {
+    // Firebase can hand out a new token at any time, signed in or not.
+    if (_ref.read(authViewModelProvider).status != AuthStatus.authenticated) {
+      return;
+    }
     try {
       await _ref.read(authRepositoryProvider).registerDevice(
             fcmToken: token,

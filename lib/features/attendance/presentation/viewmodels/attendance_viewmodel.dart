@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/auth/current_user.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/error/failures.dart';
@@ -68,13 +70,18 @@ class AttendanceState {
 
 class AttendanceViewModel extends Notifier<AttendanceState> {
   @override
-  AttendanceState build() => const AttendanceState(isLoading: true);
+  AttendanceState build() {
+    // Starts afresh for each person who signs in: see [currentUserIdProvider].
+    ref.watch(currentUserIdProvider);
+    return const AttendanceState(isLoading: true);
+  }
 
   /// Reads the device's subjects, and when signed in also asks the server,
   /// on the same terms as tasks: with [refresh], on a device with none yet, or
   /// a few hours after it last asked. Attendance used to be read from the
   /// device only, so a reinstall or a new phone showed no subjects at all.
   Future<void> loadSubjects(String userId, {bool refresh = false}) async {
+    final samePerson = ref.samePerson();
     await _readLocal(userId);
 
     final auth = ref.read(authViewModelProvider);
@@ -88,22 +95,37 @@ class AttendanceViewModel extends Notifier<AttendanceState> {
         pullDue(_lastPull(userId), DateTime.now());
     if (!due) return;
 
-    final result = await (_pulling ??= ref
-        .read(attendanceRepositoryProvider)
-        .pullFromServer(userId, repairIds: !repaired)
-        .whenComplete(() => _pulling = null));
+    final result = await _pull(userId, repairIds: !repaired);
     if (result.isRight()) {
       _setPrefs((p) {
         p.setInt(_pullKey(userId), DateTime.now().millisecondsSinceEpoch);
         p.setBool(_repairKey(userId), true);
       });
     }
-    if (result.getOrElse((_) => false)) await _readLocal(userId);
+    if (result.getOrElse((_) => false) && samePerson()) {
+      await _readLocal(userId);
+    }
   }
 
   /// A pull already under way, shared by Home and Attendance, which both load
   /// on open.
-  Future<Either<Failure, bool>>? _pulling;
+  ({String userId, Future<Either<Failure, bool>> result})? _pulling;
+
+  Future<Either<Failure, bool>> _pull(String userId, {required bool repairIds}) {
+    final running = _pulling;
+    // Someone else's, on a shared phone, would tell this person nothing.
+    if (running != null && running.userId == userId) return running.result;
+
+    late final Future<Either<Failure, bool>> result;
+    result = ref
+        .read(attendanceRepositoryProvider)
+        .pullFromServer(userId, repairIds: repairIds)
+        .whenComplete(() {
+      if (identical(_pulling?.result, result)) _pulling = null;
+    });
+    _pulling = (userId: userId, result: result);
+    return result;
+  }
 
   static String _pullKey(String userId) => 'attendance_last_pull_$userId';
   static String _repairKey(String userId) => 'attendance_ids_repaired_$userId';
@@ -134,9 +156,11 @@ class AttendanceViewModel extends Notifier<AttendanceState> {
   }
 
   Future<void> _readLocal(String userId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(isLoading: true, error: null);
     final result =
         await ref.read(attendanceRepositoryProvider).getSubjects(userId);
+    if (!samePerson()) return;
     // Awaited: the success branch is async, and without the await this method
     // returned before any sessions were loaded — so pull-to-refresh finished
     // early and callers could not rely on the state being populated.
@@ -155,6 +179,7 @@ class AttendanceViewModel extends Notifier<AttendanceState> {
             (sessions) => allSessions.addAll(sessions),
           );
         }
+        if (!samePerson()) return;
         allSessions.sort((a, b) => b.sessionDate.compareTo(a.sessionDate));
         state = state.copyWith(
             isLoading: false, subjects: subjects, sessions: allSessions);

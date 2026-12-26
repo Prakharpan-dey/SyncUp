@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/auth/current_user.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../../core/theme/theme_mode_provider.dart';
@@ -144,7 +146,11 @@ bool _isSooner(DateTime? candidate, DateTime? incumbent) {
 
 class TaskViewModel extends Notifier<TaskListState> {
   @override
-  TaskListState build() => const TaskListState(isLoading: true);
+  TaskListState build() {
+    // Starts afresh for each person who signs in: see [currentUserIdProvider].
+    ref.watch(currentUserIdProvider);
+    return const TaskListState(isLoading: true);
+  }
 
   /// Whether the user wants task reminders at all.
   ///
@@ -166,6 +172,7 @@ class TaskViewModel extends Notifier<TaskListState> {
   /// Reads the device's tasks, and with [refresh] (pull-to-refresh) also asks
   /// the server for anything newer.
   Future<void> loadTasks(String userId, {bool refresh = false}) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(isLoading: true, error: null);
     await _readLocal(userId);
 
@@ -186,7 +193,8 @@ class TaskViewModel extends Notifier<TaskListState> {
         state.tasks.isEmpty ||
         pullDue(_lastPull(userId), DateTime.now());
     if (!due) return;
-    if (await _pullFromServer(userId)) await _readLocal(userId);
+    final changed = await _pullFromServer(userId);
+    if (changed && samePerson()) await _readLocal(userId);
   }
 
   static String _pullKey(String userId) => 'tasks_last_pull_$userId';
@@ -212,10 +220,20 @@ class TaskViewModel extends Notifier<TaskListState> {
 
   /// A pull already under way, shared by every caller: Home and Tasks both
   /// load on open.
-  Future<bool>? _pulling;
+  ({String userId, Future<bool> result})? _pulling;
 
-  Future<bool> _pullFromServer(String userId) =>
-      _pulling ??= _pull(userId).whenComplete(() => _pulling = null);
+  Future<bool> _pullFromServer(String userId) {
+    final running = _pulling;
+    // Someone else's, on a shared phone, would tell this person nothing.
+    if (running != null && running.userId == userId) return running.result;
+
+    late final Future<bool> result;
+    result = _pull(userId).whenComplete(() {
+      if (identical(_pulling?.result, result)) _pulling = null;
+    });
+    _pulling = (userId: userId, result: result);
+    return result;
+  }
 
   Future<bool> _pull(String userId) async {
     // Rules first: generation reads their watermarks, and without the rules
@@ -228,6 +246,7 @@ class TaskViewModel extends Notifier<TaskListState> {
   }
 
   Future<void> _readLocal(String userId) async {
+    final samePerson = ref.samePerson();
     // Materialize any repeating occurrences that have come due before reading,
     // so the list below already contains them.
     try {
@@ -237,6 +256,7 @@ class TaskViewModel extends Notifier<TaskListState> {
     }
 
     final result = await ref.read(getTasksUseCaseProvider).todayTasks(userId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(isLoading: false, error: f.message),
       (tasks) => state = state.copyWith(isLoading: false, tasks: tasks),

@@ -1,12 +1,18 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:syncup/features/auth/domain/repositories/auth_repositories.dart';
 import '../../../../core/auth/device_label.dart';
+import '../../../../core/auth/pending_sign_outs.dart';
 import '../../../../core/network/auth_interceptor.dart';
 import '../../../../core/notifications/push_service.dart';
 import '../../../../core/error/error_mapper.dart';
 import '../../../../core/error/failures.dart';
+import '../../../../core/utils/token_subject.dart';
 import '../../domain/entities/auth_session.dart';
 import '../../domain/entities/user.dart';
 import '../datasources/auth_remote_datasource.dart';
@@ -21,6 +27,7 @@ class AuthRepositoryImpl implements AuthRepository {
   /// Owns the in-memory access token as well as the stored one, so the two
   /// cannot drift apart.
   final AuthInterceptor _interceptor;
+  final PendingSignOuts _signOuts;
 
 
   AuthRepositoryImpl(
@@ -28,6 +35,7 @@ class AuthRepositoryImpl implements AuthRepository {
     this._storage,
     this._deviceLabel,
     this._interceptor,
+    this._signOuts,
   );
 
 
@@ -46,7 +54,7 @@ class AuthRepositoryImpl implements AuthRepository {
         accessToken: data['access_token'] as String,
         refreshToken: data['refresh_token'] as String,
       );
-      return Right(UserDto.fromJson(data['user']).toDomain());
+      return Right(await _remember(data['user'] as Map<String, dynamic>));
     } on DioException catch (e) {
       return Left(ErrorMapper.fromDioException(e));
     } catch (e) {
@@ -73,7 +81,7 @@ class AuthRepositoryImpl implements AuthRepository {
         accessToken: data['access_token'] as String,
         refreshToken: data['refresh_token'] as String,
       );
-      return Right(UserDto.fromJson(data['user']).toDomain());
+      return Right(await _remember(data['user'] as Map<String, dynamic>));
     } on DioException catch (e) {
       return Left(ErrorMapper.fromDioException(e));
     } catch (e) {
@@ -85,24 +93,31 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<Either<Failure, void>> logout() async {
     try {
-      // Send the refresh token so only this device is signed out; without it
-      // the server ends every session the user has. The push token goes too,
-      // so a signed-out handset stops receiving this account's notifications —
-      // on a shared device they would otherwise leak to whoever signs in next.
+      // Noted first: if the app closes halfway, they asked to be signed out, and
+      // this sees to it.
       final refreshToken = await _storage.read(key: 'refresh_token');
-      await _remote.logout(
-        refreshToken: refreshToken,
-        fcmToken: await currentPushToken(),
-      );
-      await _interceptor.clearTokens();
-      return const Right(null);
-    } on DioException catch (e) {
-      return Left(ErrorMapper.fromDioException(e));
+      if (refreshToken != null) {
+        await _signOuts.add(
+          refreshToken: refreshToken,
+          accessToken: await _storage.read(key: 'access_token'),
+        );
+      }
     } catch (e) {
-      // Even if server call fails, clear local state
-      await _interceptor.clearTokens();
-      return const Right(null);
+      // Better a session the server ends by itself in time than a phone that
+      // cannot be signed out.
+      debugPrint('Auth: could not note the sign-out: $e');
     }
+    await _interceptor.clearTokens();
+    unawaited(_tellServer());
+    return const Right(null);
+  }
+
+  /// With the push token, so a signed-out phone stops getting this account's
+  /// notifications. On a shared phone the next person would see them.
+  Future<void> _tellServer() async {
+    final pushToken = await currentPushToken()
+        .timeout(const Duration(seconds: 5), onTimeout: () => null);
+    await _signOuts.deliver(pushToken: pushToken);
   }
 
   @override
@@ -216,12 +231,10 @@ class AuthRepositoryImpl implements AuthRepository {
       await _interceptor.clearTokens();
       return const Right(null);
     } on DioException catch (e) {
-      // The session is gone locally either way; a failed call should not strand
-      // the user in a signed-in-looking app.
-      await _interceptor.clearTokens();
+      // Still signed in, and told so. Signing out only this phone would look
+      // like it had worked, with the others, the reason for asking, still in.
       return Left(ErrorMapper.fromDioException(e));
     } catch (e) {
-      await _interceptor.clearTokens();
       return Left(ServerFailure(e.toString()));
     }
   }
@@ -252,7 +265,7 @@ class AuthRepositoryImpl implements AuthRepository {
     try {
       final data = await _remote.changeEmail(newEmail: newEmail, password: password);
       final json = data['user'] as Map<String, dynamic>? ?? data;
-      return Right(UserDto.fromJson(json).toDomain());
+      return Right(await _remember(json));
     } on DioException catch (e) {
       return Left(ErrorMapper.fromDioException(e));
     } catch (e) {
@@ -269,11 +282,68 @@ class AuthRepositoryImpl implements AuthRepository {
       // threw, so every profile save failed after the server had already
       // committed it — the write landed, the response parse did not.
       final json = data['user'] as Map<String, dynamic>? ?? data;
-      return Right(UserDto.fromJson(json).toDomain());
+      return Right(await _remember(json));
     } on DioException catch (e) {
       return Left(ErrorMapper.fromDioException(e));
     } catch (e) {
       return Left(ServerFailure(e.toString()));
+    }
+  }
+
+  static const _profileKey = 'profile';
+
+  /// Keeps the signed-in user's profile beside the session, so the app can open
+  /// as them without the server.
+  Future<User> _remember(Map<String, dynamic> json) async {
+    final dto = UserDto.fromJson(json);
+    try {
+      // The reply may land after they signed out, and must not outlive that.
+      final signedInAs =
+          tokenSubject(await _storage.read(key: 'access_token'));
+      if (signedInAs == dto.id) {
+        await _storage.write(key: _profileKey, value: jsonEncode(dto.toJson()));
+      }
+    } catch (e) {
+      debugPrint('Auth: could not save the profile: $e');
+    }
+    return dto.toDomain();
+  }
+
+  @override
+  Future<User?> savedSession() async {
+    try {
+      final id = tokenSubject(await _storage.read(key: 'access_token'));
+      if (id == null) return null;
+      return _savedProfile(id, await _storage.read(key: _profileKey)) ??
+          // Signed in before profiles were saved. The id is all it takes to show
+          // their work, and the rest arrives with the next connection. Marked as
+          // verified so as not to be told otherwise on a guess: the server is
+          // what enforces it. Sharing is off until it is known.
+          User(
+            id: id,
+            username: '',
+            displayName: 'You',
+            email: '',
+            emailVerifiedAt: DateTime.fromMillisecondsSinceEpoch(0),
+            privacySharingDefault: 'none',
+          );
+    } catch (e) {
+      debugPrint('Auth: could not read the saved session: $e');
+      return null;
+    }
+  }
+
+  /// The profile in [saved], if it is [id]'s. Never someone else's: a shared
+  /// phone would open as the last person to use it.
+  User? _savedProfile(String id, String? saved) {
+    if (saved == null) return null;
+    try {
+      final user =
+          UserDto.fromJson(jsonDecode(saved) as Map<String, dynamic>).toDomain();
+      return user.id == id ? user : null;
+    } catch (e) {
+      debugPrint('Auth: saved profile is unreadable: $e');
+      return null;
     }
   }
 
@@ -285,7 +355,7 @@ class AuthRepositoryImpl implements AuthRepository {
         return const Right(null);
       }
       final data = await _remote.getMe();
-      return Right(UserDto.fromJson(data['user']).toDomain());
+      return Right(await _remember(data['user'] as Map<String, dynamic>));
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
         return const Right(null);

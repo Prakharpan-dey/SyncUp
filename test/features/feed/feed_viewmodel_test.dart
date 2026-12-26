@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:syncup/core/auth/current_user.dart';
 import 'package:syncup/core/error/failures.dart';
 import 'package:syncup/features/feed/di/feed_providers.dart';
 import 'package:syncup/features/feed/domain/entities/feed_item.dart';
@@ -40,7 +41,10 @@ void main() {
   setUp(() {
     repo = _MockFeedRepo();
     container = ProviderContainer(
-      overrides: [feedRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        feedRepositoryProvider.overrideWithValue(repo),
+        currentUserIdProvider.overrideWithValue('me'),
+      ],
     );
   });
 

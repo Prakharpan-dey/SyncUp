@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/auth/current_user.dart';
 import '../../domain/entities/feed_item.dart';
 import '../../di/feed_providers.dart';
 
@@ -49,13 +51,19 @@ class FeedState {
 
 class FeedViewModel extends Notifier<FeedState> {
   @override
-  FeedState build() => const FeedState();
+  FeedState build() {
+    // Starts afresh for each person who signs in: see [currentUserIdProvider].
+    ref.watch(currentUserIdProvider);
+    return const FeedState();
+  }
 
   /// Load first page of the feed
   Future<void> loadFeed({String tab = 'friends'}) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(
         isLoading: true, error: null, currentTab: tab, items: []);
     final result = await ref.read(getFeedUseCaseProvider)(tab: tab);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(isLoading: false, error: f.message),
       (data) => state = state.copyWith(
@@ -87,12 +95,14 @@ class FeedViewModel extends Notifier<FeedState> {
 
   /// Load next page (infinite scroll).
   Future<void> loadMore() async {
+    final samePerson = ref.samePerson();
     if (!state.hasMore || state.isLoadingMore) return;
     state = state.copyWith(isLoadingMore: true, error: null);
     final result = await ref.read(getFeedUseCaseProvider)(
       tab: state.currentTab,
       cursor: state.cursor,
     );
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(isLoadingMore: false, error: f.message),
       (data) => state = state.copyWith(
@@ -116,7 +126,9 @@ class FeedViewModel extends Notifier<FeedState> {
   /// reacting is now one-per-user and tapping again removes it, so a local
   /// guess would drift the moment anyone toggled.
   Future<void> reactToItem(String feedItemId, String emoji) async {
+    final samePerson = ref.samePerson();
     final result = await ref.read(reactToFeedUseCaseProvider)(feedItemId, emoji);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (r) {

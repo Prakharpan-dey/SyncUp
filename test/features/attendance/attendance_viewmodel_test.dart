@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:syncup/core/auth/current_user.dart';
 import 'package:syncup/core/error/failures.dart';
 import 'package:syncup/features/attendance/di/attendance_providers.dart';
 import 'package:syncup/features/attendance/domain/entities/attendance_session.dart';
@@ -66,6 +67,7 @@ void main() {
     repo = _MockAttendanceRepo();
     container = ProviderContainer(overrides: [
       attendanceRepositoryProvider.overrideWithValue(repo),
+      currentUserIdProvider.overrideWithValue(userId),
     ]);
 
     when(() => repo.getSubjects(userId)).thenAnswer((_) async => Right([

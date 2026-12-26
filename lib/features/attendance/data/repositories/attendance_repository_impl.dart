@@ -3,8 +3,8 @@ import 'package:syncup/core/error/failures.dart';
 import 'package:syncup/core/storage/models/subject_ob.dart';
 import 'package:syncup/core/storage/models/attendance_session_ob.dart';
 import 'package:syncup/core/storage/object_box_store.dart';
-import 'package:syncup/core/sync/connectivity_service.dart';
 import 'package:syncup/core/sync/pull_merge.dart';
+import 'package:syncup/core/sync/row_payloads.dart';
 import 'package:syncup/core/sync/sync_manager.dart';
 import 'package:syncup/features/attendance/data/datasources/attendance_remote_datasource.dart';
 import 'package:syncup/features/attendance/data/models/subject_dto.dart';
@@ -18,10 +18,8 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
   final AttendanceRemoteDataSource _remote;
   final ObjectBoxStore _store;
   final SyncManager _syncManager;
-  final ConnectivityService _connectivity;
 
-  AttendanceRepositoryImpl(
-      this._remote, this._store, this._syncManager, this._connectivity);
+  AttendanceRepositoryImpl(this._remote, this._store, this._syncManager);
 
   // ─── helpers ───
 
@@ -82,57 +80,28 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
     );
   }
 
-  /// Fire-and-forget: saves locally first, then tries remote in background.
-  void _pushOrEnqueueAsync({
-    required String operationType,
-    required String entityType,
+  /// Whose subject this is. Classes carry no user of their own.
+  String? _ownerOf(String subjectId) {
+    final q = _subjectBox.query(SubjectOB_.id.equals(subjectId)).build();
+    final owner = q.findFirst()?.userId;
+    q.close();
+    return owner;
+  }
+
+  void _queue(
+    String operationType,
+    String entityType, {
+    required String? ownerId,
     required String entityId,
     required Map<String, dynamic> payload,
-    required Future<void> Function() remoteFn,
-  }) {
-    () async {
-      if (await _connectivity.checkConnectivity()) {
-        try {
-          await remoteFn();
-          // Mark as synced
-          if (entityType == 'subject') {
-            final q =
-                _subjectBox.query(SubjectOB_.id.equals(entityId)).build();
-            final local = q.findFirst();
-            q.close();
-            if (local != null) {
-              local.isSynced = true;
-              _subjectBox.put(local);
-            }
-          } else {
-            final q = _sessionBox
-                .query(AttendanceSessionOB_.id.equals(entityId))
-                .build();
-            final local = q.findFirst();
-            q.close();
-            if (local != null) {
-              local.isSynced = true;
-              _sessionBox.put(local);
-            }
-          }
-        } catch (_) {
-          await _syncManager.enqueue(
-            operationType: operationType,
-            entityType: entityType,
-            entityId: entityId,
-            payload: payload,
-          );
-        }
-      } else {
-        await _syncManager.enqueue(
-          operationType: operationType,
-          entityType: entityType,
-          entityId: entityId,
-          payload: payload,
-        );
-      }
-    }();
-  }
+  }) =>
+      _syncManager.enqueue(
+        ownerId: ownerId,
+        operationType: operationType,
+        entityType: entityType,
+        entityId: entityId,
+        payload: payload,
+      );
 
   // ─── Subject methods ───
 
@@ -154,15 +123,13 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
   @override
   Future<Either<Failure, Subject>> createSubject(Subject subject) async {
     try {
-      _subjectBox.put(_subjectDomainToOb(subject));
-      final json = SubjectDto.fromDomain(subject).toJson();
-      _pushOrEnqueueAsync(
-        operationType: 'CREATE',
-        entityType: 'subject',
-        entityId: subject.id,
-        payload: json,
-        remoteFn: () => _remote.createSubject(json),
-      );
+      _syncManager.commit(() {
+        _subjectBox.put(_subjectDomainToOb(subject));
+        _queue('CREATE', 'subject',
+            ownerId: subject.userId,
+            entityId: subject.id,
+            payload: SubjectDto.fromDomain(subject).toJson());
+      });
       return Right(subject);
     } catch (e) {
       return Left(CacheFailure(e.toString()));
@@ -173,15 +140,13 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
   Future<Either<Failure, Subject>> updateSubject(Subject subject) async {
     try {
       final updated = subject.copyWith(updatedAt: DateTime.now());
-      _subjectBox.put(_subjectDomainToOb(updated));
-      final json = SubjectDto.fromDomain(updated).toJson();
-      _pushOrEnqueueAsync(
-        operationType: 'UPDATE',
-        entityType: 'subject',
-        entityId: subject.id,
-        payload: json,
-        remoteFn: () => _remote.updateSubject(subject.id, json),
-      );
+      _syncManager.commit(() {
+        _subjectBox.put(_subjectDomainToOb(updated));
+        _queue('UPDATE', 'subject',
+            ownerId: subject.userId,
+            entityId: subject.id,
+            payload: SubjectDto.fromDomain(updated).toJson());
+      });
       return Right(updated);
     } catch (e) {
       return Left(CacheFailure(e.toString()));
@@ -191,29 +156,25 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
   @override
   Future<Either<Failure, void>> deleteSubject(String subjectId) async {
     try {
-      // Delete subject
       final q = _subjectBox.query(SubjectOB_.id.equals(subjectId)).build();
       final local = q.findFirst();
       q.close();
-      if (local != null) _subjectBox.remove(local.obId);
 
-      // Delete all sessions for this subject
+      // All sessions for this subject go with it.
       final sq = _sessionBox
           .query(AttendanceSessionOB_.subjectId.equals(subjectId))
           .build();
-      final sessions = sq.find();
+      final sessions = sq.findIds();
       sq.close();
-      for (final s in sessions) {
-        _sessionBox.remove(s.obId);
-      }
 
-      _pushOrEnqueueAsync(
-        operationType: 'DELETE',
-        entityType: 'subject',
-        entityId: subjectId,
-        payload: {'id': subjectId},
-        remoteFn: () => _remote.deleteSubject(subjectId),
-      );
+      _syncManager.commit(() {
+        if (local != null) _subjectBox.remove(local.obId);
+        _sessionBox.removeMany(sessions);
+        _queue('DELETE', 'subject',
+            ownerId: local?.userId,
+            entityId: subjectId,
+            payload: {'id': subjectId});
+      });
       return const Right(null);
     } catch (e) {
       return Left(CacheFailure(e.toString()));
@@ -242,15 +203,13 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
   Future<Either<Failure, AttendanceSession>> logSession(
       AttendanceSession session) async {
     try {
-      _sessionBox.put(_sessionDomainToOb(session));
-      final json = AttendanceSessionDto.fromDomain(session).toJson();
-      _pushOrEnqueueAsync(
-        operationType: 'CREATE',
-        entityType: 'attendance_session',
-        entityId: session.id,
-        payload: json,
-        remoteFn: () => _remote.logSession(session.subjectId, json),
-      );
+      _syncManager.commit(() {
+        _sessionBox.put(_sessionDomainToOb(session));
+        _queue('CREATE', 'attendance_session',
+            ownerId: _ownerOf(session.subjectId),
+            entityId: session.id,
+            payload: AttendanceSessionDto.fromDomain(session).toJson());
+      });
       return Right(session);
     } catch (e) {
       return Left(CacheFailure(e.toString()));
@@ -266,16 +225,14 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
       q.close();
       if (local != null) {
         final subjectId = local.subjectId;
-        _sessionBox.remove(local.obId);
-        _pushOrEnqueueAsync(
-          operationType: 'DELETE',
-          entityType: 'attendance_session',
-          entityId: sessionId,
-          // subject_id is required to build the delete URL when this is
-          // replayed from the sync queue later.
-          payload: {'id': sessionId, 'subject_id': subjectId},
-          remoteFn: () => _remote.deleteSession(subjectId, sessionId),
-        );
+        _syncManager.commit(() {
+          _sessionBox.remove(local.obId);
+          _queue('DELETE', 'attendance_session',
+              ownerId: _ownerOf(subjectId),
+              entityId: sessionId,
+              // Needed to build the delete's address when it is sent.
+              payload: {'id': sessionId, 'subject_id': subjectId});
+        });
       }
       return const Right(null);
     } catch (e) {
@@ -314,29 +271,29 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
   /// nothing after the create could find it: classes were never uploaded, and
   /// the server holds an empty copy under an id this phone has never seen.
   ///
-  /// Uploads every subject and class this phone has (both are idempotent on
-  /// the server now), then deletes server subjects this phone does not have
-  /// that are empty and share a name with one it does — the old copies.
-  Future<void> _repairIds(String userId, List<Subject> remote) async {
+  /// Queues every subject and class this phone has (both are idempotent on the
+  /// server now), then the removal of server subjects this phone does not have
+  /// that are empty and share a name with one it does: the old copies.
+  Future<void> _repairIds(
+    String userId,
+    List<Subject> remote,
+    Future<void> Function() send,
+  ) async {
     final local = _localSubjects(userId);
     final remoteIds = {for (final r in remote) r.id};
 
-    for (final ob in local) {
-      if (!remoteIds.contains(ob.id)) {
-        await _remote
-            .createSubject(SubjectDto.fromDomain(_subjectObToDomain(ob)).toJson());
+    _syncManager.commit(() {
+      for (final ob in local) {
+        if (remoteIds.contains(ob.id)) continue;
+        _queue('CREATE', 'subject',
+            ownerId: userId, entityId: ob.id, payload: subjectPayload(ob));
       }
-      ob.isSynced = true;
-    }
-    _subjectBox.putMany(local);
-
-    final sessions = _localSessionsFor(local.map((o) => o.id));
-    for (final ob in sessions) {
-      await _remote.logSession(ob.subjectId,
-          AttendanceSessionDto.fromDomain(_sessionObToDomain(ob)).toJson());
-      ob.isSynced = true;
-    }
-    _sessionBox.putMany(sessions);
+      for (final ob in _localSessionsFor(local.map((o) => o.id))) {
+        _queue('CREATE', 'attendance_session',
+            ownerId: userId, entityId: ob.id, payload: sessionPayload(ob));
+      }
+    });
+    await send();
 
     final localIds = {for (final o in local) o.id};
     final localNames = {for (final o in local) _norm(o.name)};
@@ -344,32 +301,50 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
       if (localIds.contains(r.id) || !localNames.contains(_norm(r.name))) {
         continue;
       }
-      if ((await _remote.getSessions(r.id)).isEmpty) {
-        await _remote.deleteSubject(r.id);
+      if ((await _remote.getSessions(userId, r.id)).isEmpty) {
+        _syncManager.commit(() => _queue('DELETE', 'subject',
+            ownerId: userId, entityId: r.id, payload: {'id': r.id}));
       }
     }
+    await send();
   }
 
   @override
   Future<Either<Failure, bool>> pullFromServer(String userId,
       {bool repairIds = false}) async {
     try {
-      var remote = await _remoteSubjects(userId);
-      if (repairIds) {
-        await _repairIds(userId, remote);
-        remote = await _remoteSubjects(userId);
-      }
-      final remoteSessions = <AttendanceSession>[
-        for (final s in remote)
-          for (final j in await _remote.getSessions(s.id))
-            AttendanceSessionDto.fromJson(j).toDomain(),
-      ];
+      return Right(await _syncManager
+          .download((send) => _pull(userId, send, repairIds: repairIds)));
+    } catch (e) {
+      return Left(ServerFailure(e.toString()));
+    }
+  }
 
-      // Subjects
-      final localSubjects = _localSubjects(userId);
-      final subjectPlan = planPull(
+  Future<bool> _pull(
+    String userId,
+    Future<void> Function() send, {
+    required bool repairIds,
+  }) async {
+    var remote = await _remoteSubjects(userId);
+    if (repairIds) {
+      await _repairIds(userId, remote, send);
+      remote = await _remoteSubjects(userId);
+    }
+    final everySession = <AttendanceSession>[
+      for (final s in remote)
+        for (final j in await _remote.getSessions(userId, s.id))
+          AttendanceSessionDto.fromJson(j).toDomain(),
+    ];
+
+    // Nothing below waits, so the queue cannot change under it.
+    return _store.store.runInTransaction(TxMode.write, () {
+      _syncManager.claimDeletes(userId, 'subject', remote.map((s) => s.id));
+      _syncManager.claimDeletes(
+          userId, 'attendance_session', everySession.map((s) => s.id));
+      final before = _localSubjects(userId);
+      final subjects = planPull(
         local: [
-          for (final o in localSubjects)
+          for (final o in before)
             (id: o.id, isSynced: o.isSynced, updatedAt: o.updatedAt),
         ],
         remote: [for (final s in remote) (id: s.id, updatedAt: s.updatedAt)],
@@ -377,21 +352,22 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
       );
       _subjectBox.putMany([
         for (final s in remote)
-          if (subjectPlan.take.contains(s.id))
+          if (subjects.take.contains(s.id))
             _subjectDomainToOb(s, isSynced: true),
       ]);
       _subjectBox.removeMany([
-        for (final o in localSubjects)
-          if (subjectPlan.remove.contains(o.id)) o.obId,
+        for (final o in before)
+          if (subjects.remove.contains(o.id)) o.obId,
       ]);
 
-      // Classes, across every subject the account has on either side.
-      final subjectIds = {
-        for (final o in localSubjects) o.id,
-        for (final s in remote) s.id,
-      };
-      final localSessions = _localSessionsFor(subjectIds);
-      final sessionPlan = planPull(
+      // Only for subjects this phone has now. One deleted here is still on the
+      // server until it hears, and its classes would come back without it.
+      final present = {for (final o in _localSubjects(userId)) o.id};
+      final localSessions =
+          _localSessionsFor({...present, for (final o in before) o.id});
+      final remoteSessions =
+          everySession.where((s) => present.contains(s.subjectId)).toList();
+      final sessions = planPull(
         local: [
           for (final o in localSessions)
             (id: o.id, isSynced: o.isSynced, updatedAt: o.updatedAt),
@@ -403,22 +379,19 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
       );
       _sessionBox.putMany([
         for (final s in remoteSessions)
-          if (sessionPlan.take.contains(s.id))
+          if (sessions.take.contains(s.id))
             _sessionDomainToOb(s, isSynced: true),
       ]);
       _sessionBox.removeMany([
         for (final o in localSessions)
-          if (sessionPlan.remove.contains(o.id) ||
-              subjectPlan.remove.contains(o.subjectId))
+          if (sessions.remove.contains(o.id) || !present.contains(o.subjectId))
             o.obId,
       ]);
 
-      return Right(subjectPlan.take.isNotEmpty ||
-          subjectPlan.remove.isNotEmpty ||
-          sessionPlan.take.isNotEmpty ||
-          sessionPlan.remove.isNotEmpty);
-    } catch (e) {
-      return Left(ServerFailure(e.toString()));
-    }
+      return subjects.take.isNotEmpty ||
+          subjects.remove.isNotEmpty ||
+          sessions.take.isNotEmpty ||
+          sessions.remove.isNotEmpty;
+    });
   }
 }

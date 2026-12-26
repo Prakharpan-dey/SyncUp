@@ -79,13 +79,19 @@ class SocialState {
 
 class SocialViewModel extends Notifier<SocialState> {
   @override
-  SocialState build() => const SocialState();
+  SocialState build() {
+    // Starts afresh for each person who signs in: see [currentUserIdProvider].
+    ref.watch(currentUserIdProvider);
+    return const SocialState();
+  }
 
   // Search
 
   Future<void> searchUsers(String query) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(isLoading: true, error: null);
     final result = await ref.read(searchUsersUseCaseProvider)(query);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(isLoading: false, error: f.message),
       (users) =>
@@ -100,9 +106,11 @@ class SocialViewModel extends Notifier<SocialState> {
   // Friends
 
   Future<void> loadFriends(String userId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(isLoading: true, error: null);
     final result =
         await ref.read(socialRepositoryProvider).getFriends(userId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(isLoading: false, error: f.message),
       (friends) =>
@@ -111,9 +119,11 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> loadPendingRequests(String userId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(isLoading: true, error: null);
     final result =
         await ref.read(socialRepositoryProvider).getPendingRequests(userId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(isLoading: false, error: f.message),
       (requests) => state =
@@ -126,11 +136,13 @@ class SocialViewModel extends Notifier<SocialState> {
     required String requesterId,
     required String receiverId,
   }) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result = await ref.read(sendFriendRequestUseCaseProvider)(
       requesterId: requesterId,
       receiverId: receiverId,
     );
+    if (!samePerson()) return false;
     return result.fold(
       (f) {
         state = state.copyWith(error: f.message);
@@ -151,11 +163,13 @@ class SocialViewModel extends Notifier<SocialState> {
     required String requestId,
     required FriendshipStatus response,
   }) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result = await ref.read(manageFriendRequestUseCaseProvider)(
       requestId: requestId,
       response: response,
     );
+    if (!samePerson()) return;
     final ok = result.fold(
       (f) {
         state = state.copyWith(error: f.message);
@@ -179,9 +193,11 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> removeFriend(String friendshipId, String friendUserId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result =
         await ref.read(socialRepositoryProvider).removeFriend(friendshipId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (_) {
@@ -199,10 +215,12 @@ class SocialViewModel extends Notifier<SocialState> {
   /// they leave those lists here at once, and their posts leave the feed.
   /// Returns whether it worked; the reason is in [SocialState.error].
   Future<bool> blockUser(String userId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result = await ref
         .read(socialRepositoryProvider)
         .blockUser(userId: ref.read(currentUserIdProvider), blockedUserId: userId);
+    if (!samePerson()) return false;
     return result.fold(
       (f) {
         state = state.copyWith(error: f.message);
@@ -224,8 +242,10 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> loadBlockedUsers() async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(isLoading: true, error: null);
     final result = await ref.read(socialRepositoryProvider).getBlockedUsers();
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(isLoading: false, error: f.message),
       (users) => state = state.copyWith(isLoading: false, blockedUsers: users),
@@ -233,8 +253,10 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<bool> unblockUser(String userId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result = await ref.read(socialRepositoryProvider).unblockUser(userId);
+    if (!samePerson()) return false;
     return result.fold(
       (f) {
         state = state.copyWith(error: f.message);
@@ -257,6 +279,7 @@ class SocialViewModel extends Notifier<SocialState> {
     required ReportReason reason,
     String? details,
   }) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result = await ref.read(socialRepositoryProvider).report(
           userId: userId,
@@ -264,6 +287,7 @@ class SocialViewModel extends Notifier<SocialState> {
           reason: reason,
           details: details,
         );
+    if (!samePerson()) return false;
     return result.fold(
       (f) {
         state = state.copyWith(error: f.message);
@@ -276,9 +300,11 @@ class SocialViewModel extends Notifier<SocialState> {
   // Groups
 
   Future<void> loadGroups(String userId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(isLoading: true, error: null);
     final result =
         await ref.read(socialRepositoryProvider).getGroups(userId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(isLoading: false, error: f.message),
       (groups) =>
@@ -290,11 +316,13 @@ class SocialViewModel extends Notifier<SocialState> {
     required String name,
     required String createdBy,
   }) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(isLoading: true, error: null);
     final result = await ref.read(createGroupUseCaseProvider)(
       name: name,
       createdBy: createdBy,
     );
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(isLoading: false, error: f.message),
       (group) => state = state.copyWith(
@@ -305,6 +333,7 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> loadGroupDetail(String groupId) async {
+    final samePerson = ref.samePerson();
     // Cleared first so one group's waiting list never shows under another.
     state = state.copyWith(
         isLoading: true,
@@ -313,8 +342,10 @@ class SocialViewModel extends Notifier<SocialState> {
         sentInvites: const []);
     final detailResult =
         await ref.read(socialRepositoryProvider).getGroupDetail(groupId);
+    if (!samePerson()) return;
     final membersResult =
         await ref.read(socialRepositoryProvider).getGroupMembers(groupId);
+    if (!samePerson()) return;
 
     detailResult.fold(
       (f) => state = state.copyWith(isLoading: false, error: f.message),
@@ -343,8 +374,10 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> loadSentInvites(String groupId) async {
+    final samePerson = ref.samePerson();
     final result =
         await ref.read(socialRepositoryProvider).getGroupInvites(groupId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (invites) => state = state.copyWith(sentInvites: invites),
@@ -362,12 +395,14 @@ class SocialViewModel extends Notifier<SocialState> {
     String? email,
     String? userId,
   }) async {
+    final samePerson = ref.samePerson();
     final result = await ref.read(socialRepositoryProvider).inviteToGroup(
           groupId: groupId,
           username: username,
           email: email,
           userId: userId,
         );
+    if (!samePerson()) return (ok: false, message: 'Signed out');
     final failure = result.getLeft().toNullable();
     if (failure != null) return (ok: false, message: failure.message);
 
@@ -383,10 +418,12 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> cancelInvite(String groupId, String inviteId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result = await ref
         .read(socialRepositoryProvider)
         .cancelInvite(groupId: groupId, inviteId: inviteId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (_) => state = state.copyWith(
@@ -396,7 +433,9 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> loadMyInvites() async {
+    final samePerson = ref.samePerson();
     final result = await ref.read(socialRepositoryProvider).getMyInvites();
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (invites) => state = state.copyWith(myInvites: invites),
@@ -405,9 +444,11 @@ class SocialViewModel extends Notifier<SocialState> {
 
   /// Joins the group. Reloads the group list, where it now appears.
   Future<bool> acceptInvite(String inviteId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result =
         await ref.read(socialRepositoryProvider).acceptInvite(inviteId);
+    if (!samePerson()) return false;
     final failure = result.getLeft().toNullable();
     if (failure != null) {
       state = state.copyWith(error: failure.message);
@@ -421,9 +462,11 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> declineInvite(String inviteId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result =
         await ref.read(socialRepositoryProvider).declineInvite(inviteId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (_) => state = state.copyWith(
@@ -433,8 +476,10 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> loadJoinRequests(String groupId) async {
+    final samePerson = ref.samePerson();
     final result =
         await ref.read(socialRepositoryProvider).getJoinRequests(groupId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (requests) => state = state.copyWith(joinRequests: requests),
@@ -444,10 +489,12 @@ class SocialViewModel extends Notifier<SocialState> {
   /// Lets a waiting user in. Reloads the group so the new member and the
   /// header count both reflect what the server now holds.
   Future<void> approveJoinRequest(String groupId, String requestId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result = await ref
         .read(socialRepositoryProvider)
         .approveJoinRequest(groupId: groupId, requestId: requestId);
+    if (!samePerson()) return;
     await result.fold(
       (f) async => state = state.copyWith(error: f.message),
       (_) async => loadGroupDetail(groupId),
@@ -455,10 +502,12 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> rejectJoinRequest(String groupId, String requestId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result = await ref
         .read(socialRepositoryProvider)
         .rejectJoinRequest(groupId: groupId, requestId: requestId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (_) => state = state.copyWith(
@@ -470,10 +519,12 @@ class SocialViewModel extends Notifier<SocialState> {
 
   /// Removes another member. Owner-only; the server enforces that.
   Future<void> removeMember(String groupId, String userId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result = await ref
         .read(socialRepositoryProvider)
         .removeMember(groupId: groupId, userId: userId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (_) {
@@ -493,9 +544,11 @@ class SocialViewModel extends Notifier<SocialState> {
   }
 
   Future<void> leaveGroup(String groupId, String userId) async {
+    final samePerson = ref.samePerson();
     state = state.copyWith(error: null);
     final result =
         await ref.read(socialRepositoryProvider).leaveGroup(groupId, userId);
+    if (!samePerson()) return;
     result.fold(
       (f) => state = state.copyWith(error: f.message),
       (_) {

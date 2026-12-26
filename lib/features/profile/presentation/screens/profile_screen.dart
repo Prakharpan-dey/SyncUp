@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../../../core/auth/guest_session.dart';
+import '../../../../core/auth/local_data_eraser.dart';
 import '../../../../core/di/core_providers.dart';
+import '../../../../core/sync/failed_changes_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/neo_brutalism.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
@@ -20,6 +22,8 @@ class ProfileScreen extends ConsumerWidget {
     final authState = ref.watch(authViewModelProvider);
     final isGuest = authState.isGuest;
     final user = authState.user;
+    final unsynced =
+        isGuest ? 0 : ref.watch(failedChangesProvider).value?.length ?? 0;
     final displayName =
         user?.displayName ?? (isGuest ? 'Guest' : 'SyncUp User');
     final username = user?.username ?? (isGuest ? 'local only' : 'syncup_user');
@@ -59,16 +63,19 @@ class ProfileScreen extends ConsumerWidget {
                         displayName,
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '@$username',
-                        style:
-                            Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: isDark
-                                      ? AppColors.textSecondaryDark
-                                      : AppColors.textSecondary,
-                                ),
-                      ),
+                      // Unknown until the first connection after an update.
+                      if (username.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          '@$username',
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    color: isDark
+                                        ? AppColors.textSecondaryDark
+                                        : AppColors.textSecondary,
+                                  ),
+                        ),
+                      ],
                       // Clearing the field saves an empty string, not null,
                       // which drew a blank line under the name.
                       if (user?.college?.trim().isNotEmpty ?? false) ...[
@@ -100,6 +107,20 @@ class ProfileScreen extends ConsumerWidget {
           if (isGuest) ...[
             const SizedBox(height: 16),
             _SignInPrompt(isDark: isDark),
+          ],
+
+          // Above the settings, and only when there is something to do about it.
+          if (unsynced > 0) ...[
+            const SizedBox(height: 16),
+            _SettingsTile(
+              icon: Icons.sync_problem_rounded,
+              iconColor: AppColors.warning,
+              title: unsynced == 1
+                  ? "1 change couldn't sync"
+                  : "$unsynced changes couldn't sync",
+              subtitle: 'See what went wrong and try again',
+              onTap: () => context.go('/profile/unsynced'),
+            ),
           ],
 
           const SizedBox(height: 24),
@@ -156,7 +177,7 @@ class ProfileScreen extends ConsumerWidget {
               icon: Icons.delete_forever_rounded,
               iconColor: AppColors.error,
               title: 'Erase Local Data',
-              subtitle: 'Delete everything stored on this device',
+              subtitle: 'Delete the tasks and subjects you added here',
               onTap: () => _confirmEraseLocalData(context, ref),
             )
           else ...[
@@ -200,8 +221,8 @@ class ProfileScreen extends ConsumerWidget {
       builder: (ctx) => AlertDialog(
         title: const Text('ERASE LOCAL DATA'),
         content: const Text(
-          'This deletes every task and subject stored on this device. '
-          'Because you have no account, this cannot be undone.',
+          'This deletes every task and subject you added without an account. '
+          'There is no other copy, so it cannot be undone.',
         ),
         actions: [
           TextButton(
@@ -212,6 +233,10 @@ class ProfileScreen extends ConsumerWidget {
             style: FilledButton.styleFrom(backgroundColor: AppColors.error),
             onPressed: () async {
               Navigator.pop(ctx);
+              final guestId = ref.read(guestSessionProvider.notifier).storedId;
+              if (guestId != null) {
+                ref.read(localDataEraserProvider).erase(guestId);
+              }
               await ref.read(guestSessionProvider.notifier).clear();
               await ref.read(authViewModelProvider.notifier).logout();
               if (context.mounted) context.go('/auth/sign-in');

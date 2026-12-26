@@ -42,17 +42,6 @@ class AuthRemoteDataSource {
     return res.data as Map<String, dynamic>;
   }
 
-  /// Ends only this device's session.
-  ///
-  /// The server falls back to signing out everywhere when no refresh token is
-  /// supplied, so passing it is what keeps the user's other devices alive.
-  Future<void> logout({String? refreshToken, String? fcmToken}) {
-    final data = <String, String>{};
-    if (refreshToken != null) data['refresh_token'] = refreshToken;
-    if (fcmToken != null) data['fcm_token'] = fcmToken;
-    return _dio.post('/auth/logout', data: data);
-  }
-
   Future<void> logoutAll() => _dio.post('/auth/logout-all');
 
   /// The current refresh token is passed so the server can flag which entry

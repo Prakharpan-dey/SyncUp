@@ -62,4 +62,26 @@ void main() {
       expect(Validators.taskTitle(''), isNotNull);
     });
   });
+
+  group('server limits', () {
+    // Past these the server refuses the item after it is already saved here.
+    test('the longest the server takes is accepted, one more is not', () {
+      for (final (check, max) in [
+        (Validators.taskTitle, 255),
+        (Validators.taskDescription, 5000),
+        (Validators.subjectName, 150),
+        (Validators.subjectCode, 30),
+      ]) {
+        expect(check('x' * max), isNull, reason: '$max');
+        expect(check('x' * (max + 1)), 'Too long by 1 character');
+        expect(check('  ${'x' * max}  '), isNull, reason: 'saved trimmed');
+      }
+      expect(Validators.subjectCode('x' * 42), 'Too long by 12 characters');
+    });
+
+    test('optional fields can be left out', () {
+      expect(Validators.taskDescription(''), isNull);
+      expect(Validators.subjectCode(null), isNull);
+    });
+  });
 }

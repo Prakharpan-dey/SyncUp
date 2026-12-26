@@ -16,7 +16,6 @@ final attendanceRepositoryProvider = Provider<AttendanceRepository>((ref) =>
       ref.watch(attendanceRemoteDataSourceProvider),
       ref.watch(objectBoxStoreProvider),
       ref.watch(syncManagerProvider),
-      ref.watch(connectivityServiceProvider),
     ));
 
 final createSubjectUseCaseProvider = Provider((ref) =>

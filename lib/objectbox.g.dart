@@ -144,7 +144,7 @@ final _entities = <obx_int.ModelEntity>[
   obx_int.ModelEntity(
     id: const obx_int.IdUid(3, 3923350661976624865),
     name: 'SyncQueueItemOB',
-    lastPropertyId: const obx_int.IdUid(8, 1957926309934346403),
+    lastPropertyId: const obx_int.IdUid(11, 3054026042284478494),
     flags: 0,
     properties: <obx_int.ModelProperty>[
       obx_int.ModelProperty(
@@ -193,6 +193,24 @@ final _entities = <obx_int.ModelEntity>[
         id: const obx_int.IdUid(8, 1957926309934346403),
         name: 'createdAt',
         type: 10,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(9, 6790214990648101170),
+        name: 'ownerId',
+        type: 9,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(10, 686221850701778222),
+        name: 'errorStatus',
+        type: 6,
+        flags: 0,
+      ),
+      obx_int.ModelProperty(
+        id: const obx_int.IdUid(11, 3054026042284478494),
+        name: 'errorReason',
+        type: 9,
         flags: 0,
       ),
     ],
@@ -634,7 +652,13 @@ obx_int.ModelDefinition getObjectBoxModel() {
         final entityIdOffset = fbb.writeString(object.entityId);
         final payloadJsonOffset = fbb.writeString(object.payloadJson);
         final statusOffset = fbb.writeString(object.status);
-        fbb.startTable(9);
+        final ownerIdOffset = object.ownerId == null
+            ? null
+            : fbb.writeString(object.ownerId!);
+        final errorReasonOffset = object.errorReason == null
+            ? null
+            : fbb.writeString(object.errorReason!);
+        fbb.startTable(12);
         fbb.addInt64(0, object.obId);
         fbb.addOffset(1, operationTypeOffset);
         fbb.addOffset(2, entityTypeOffset);
@@ -643,6 +667,9 @@ obx_int.ModelDefinition getObjectBoxModel() {
         fbb.addInt64(5, object.retryCount);
         fbb.addOffset(6, statusOffset);
         fbb.addInt64(7, object.createdAt.millisecondsSinceEpoch);
+        fbb.addOffset(8, ownerIdOffset);
+        fbb.addInt64(9, object.errorStatus);
+        fbb.addOffset(10, errorReasonOffset);
         fbb.finish(fbb.endTable());
         return object.obId;
       },
@@ -673,6 +700,17 @@ obx_int.ModelDefinition getObjectBoxModel() {
           14,
           0,
         );
+        final ownerIdParam = const fb.StringReader(
+          asciiOptimization: true,
+        ).vTableGetNullable(buffer, rootOffset, 20);
+        final errorStatusParam = const fb.Int64Reader().vTableGetNullable(
+          buffer,
+          rootOffset,
+          22,
+        );
+        final errorReasonParam = const fb.StringReader(
+          asciiOptimization: true,
+        ).vTableGetNullable(buffer, rootOffset, 24);
         final statusParam = const fb.StringReader(
           asciiOptimization: true,
         ).vTableGet(buffer, rootOffset, 16, '');
@@ -686,6 +724,9 @@ obx_int.ModelDefinition getObjectBoxModel() {
           entityId: entityIdParam,
           payloadJson: payloadJsonParam,
           retryCount: retryCountParam,
+          ownerId: ownerIdParam,
+          errorStatus: errorStatusParam,
+          errorReason: errorReasonParam,
           status: statusParam,
           createdAt: createdAtParam,
         );
@@ -1097,6 +1138,21 @@ class SyncQueueItemOB_ {
   /// See [SyncQueueItemOB.createdAt].
   static final createdAt = obx.QueryDateProperty<SyncQueueItemOB>(
     _entities[2].properties[7],
+  );
+
+  /// See [SyncQueueItemOB.ownerId].
+  static final ownerId = obx.QueryStringProperty<SyncQueueItemOB>(
+    _entities[2].properties[8],
+  );
+
+  /// See [SyncQueueItemOB.errorStatus].
+  static final errorStatus = obx.QueryIntegerProperty<SyncQueueItemOB>(
+    _entities[2].properties[9],
+  );
+
+  /// See [SyncQueueItemOB.errorReason].
+  static final errorReason = obx.QueryStringProperty<SyncQueueItemOB>(
+    _entities[2].properties[10],
   );
 }
 

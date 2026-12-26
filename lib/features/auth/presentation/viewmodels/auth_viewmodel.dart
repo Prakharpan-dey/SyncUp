@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/auth/guest_data_migrator.dart';
 import '../../../../core/error/failures.dart';
 import '../../../../core/auth/guest_session.dart';
+import '../../../../core/auth/local_data_eraser.dart';
 import '../../../../core/di/core_providers.dart';
 import '../../domain/entities/user.dart';
 import '../../di/auth_providers.dart';
@@ -55,6 +56,9 @@ class AuthState {
       );
 }
 
+/// Why someone finds themselves on the sign-in screen without having asked.
+const sessionExpiredMessage = 'Your session expired. Please sign in again.';
+
 class AuthViewModel extends Notifier<AuthState> {
   @override
   AuthState build() {
@@ -71,12 +75,15 @@ class AuthViewModel extends Notifier<AuthState> {
   }
 
   void _onSessionExpired() {
-    // A guest has no session to lose — leave them where they are.
-    if (state.status == AuthStatus.guest) return;
+    // No session to lose: a guest, or someone already signed out.
+    if (state.status == AuthStatus.guest ||
+        state.status == AuthStatus.unauthenticated) {
+      return;
+    }
 
     state = const AuthState(
       status: AuthStatus.unauthenticated,
-      error: 'Your session expired. Please sign in again.',
+      error: sessionExpiredMessage,
     );
   }
 
@@ -154,19 +161,74 @@ class AuthViewModel extends Notifier<AuthState> {
   }
 
 
+  /// Always finishes, whatever the connection: the server is told afterwards.
   Future<void> logout() async {
-    state = state.copyWith(status: AuthStatus.loading, error: null);
-    final result = await ref.read(logoutUseCaseProvider)();
-    result.fold(
-      (f) => state = state.copyWith(error: f.message),
-      (_) => state = const AuthState(status: AuthStatus.unauthenticated),
-    );
+    await ref.read(logoutUseCaseProvider)();
+    _userIsStale = false;
+    state = const AuthState(status: AuthStatus.unauthenticated);
+  }
+
+  /// Opens the app as whoever this phone is signed in as, straight away, and
+  /// checks with the server afterwards.
+  ///
+  /// It used to wait for the server's answer and take any failure as signed
+  /// out, so opening the app without a connection asked for a password.
+  Future<void> restoreSession() async {
+    final saved = await ref.read(authRepositoryProvider).savedSession();
+    if (saved == null) {
+      state = _signedOutState();
+      return;
+    }
+    try {
+      // With the hand-over of guest data: someone shown the sign-in screen by
+      // mistake may have carried on as a guest.
+      await _onAuthenticated(saved);
+    } catch (_) {
+      state = AuthState(status: AuthStatus.authenticated, user: saved);
+    }
+    _userIsStale = true;
+    unawaited(refreshUserIfStale());
+  }
+
+  /// Showing a saved profile the server has not confirmed since launch.
+  bool _userIsStale = false;
+  bool _refreshingUser = false;
+
+  /// Asks the server about the user if this launch has not managed to yet. Call
+  /// when it may have become reachable.
+  Future<void> refreshUserIfStale() async {
+    final id = state.user?.id;
+    if (!_userIsStale || _refreshingUser || id == null) return;
+    _refreshingUser = true;
+    try {
+      final result = await ref.read(getCurrentUserUseCaseProvider)();
+      // They may have signed out while it was asking.
+      if (state.status != AuthStatus.authenticated || state.user?.id != id) {
+        return;
+      }
+      final user = result.getOrElse((_) => null);
+      if (user != null) {
+        _userIsStale = false;
+        state = state.copyWith(user: user);
+      } else if (!result.isLeft() || !result.getLeft().toNullable()!.isTemporary) {
+        // Turned away. Forgotten here too, or the next launch would open as them.
+        await ref.read(authInterceptorProvider).clearTokens();
+        _onSessionExpired();
+      }
+    } finally {
+      _refreshingUser = false;
+    }
   }
 
   Future<void> checkAuthStatus() async {
     final result = await ref.read(getCurrentUserUseCaseProvider)();
     result.fold(
-      (f) => state = _signedOutState(),
+      (f) {
+        // Asked from inside the app, by the email and devices screens. Not
+        // reaching the server says nothing about who is signed in.
+        if (state.status == AuthStatus.authenticated && f.isTemporary) return;
+        state = _signedOutState();
+      },
       (user) {
         state = user != null
             ? AuthState(status: AuthStatus.authenticated, user: user)
@@ -185,6 +247,7 @@ class AuthViewModel extends Notifier<AuthState> {
   }
 
   Future<bool> deleteAccount(String password) async {
+    final id = state.user?.id;
     state = state.copyWith(status: AuthStatus.loading, error: null);
     final result = await ref.read(deleteAccountUseCaseProvider)(password);
     return result.fold(
@@ -196,6 +259,8 @@ class AuthViewModel extends Notifier<AuthState> {
         return false;
       },
       (_) {
+        // The copy on this phone too. It was left behind, hidden.
+        if (id != null) ref.read(localDataEraserProvider).erase(id);
         state = const AuthState(status: AuthStatus.unauthenticated);
         return true;
       },
