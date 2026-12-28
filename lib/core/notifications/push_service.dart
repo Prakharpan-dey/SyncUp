@@ -71,6 +71,12 @@ class PushService {
   /// Call after every sign-in. Listening starts once, but each person has to be
   /// registered: the second one to sign in got no notifications until the app
   /// was restarted.
+  ///
+  /// Whether notifications are allowed makes no difference here. The phone hides
+  /// them until they are, and a token needs no permission. Waiting for it meant
+  /// that someone who allowed them later, in the phone's settings, got nothing
+  /// until the app was restarted: the server had nowhere to send them. Nothing
+  /// here asks for permission either; see NotificationPermissionHandler.
   Future<void> start() async {
     if (!_firebaseAvailable) return;
     if (_started) {
@@ -81,21 +87,6 @@ class PushService {
 
     try {
       final messaging = _messaging;
-
-      // Permission is requested separately and deliberately later (see
-      // NotificationPermissionHandler); asking here would mean a system prompt
-      // on first launch, which users reliably decline.
-      final settings = await messaging.getNotificationSettings();
-      if (settings.authorizationStatus == AuthorizationStatus.notDetermined) {
-        debugPrint('Push: permission not yet requested, deferring registration');
-        _started = false;
-        return;
-      }
-      if (settings.authorizationStatus == AuthorizationStatus.denied) {
-        debugPrint('Push: permission denied, skipping registration');
-        _started = false;
-        return;
-      }
 
       await _registerCurrentToken(messaging);
 
@@ -149,16 +140,12 @@ class PushService {
     if (!_firebaseAvailable) return false;
 
     try {
-      final messaging = FirebaseMessaging.instance;
-      final settings = await messaging.requestPermission();
+      final settings = await _messaging.requestPermission();
       final granted =
           settings.authorizationStatus == AuthorizationStatus.authorized ||
               settings.authorizationStatus == AuthorizationStatus.provisional;
 
-      if (granted) {
-        _started = false; // let start() run its listeners now that we may push
-        await start();
-      }
+      if (granted) await start();
       return granted;
     } catch (e) {
       debugPrint('Push: permission request failed: $e');

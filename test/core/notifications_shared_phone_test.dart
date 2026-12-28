@@ -96,24 +96,48 @@ void main() {
       expect(registeredFor, ['asha']);
     });
 
-    test('allowing notifications later is noticed at the next sign-in',
-        () async {
-      final denied = _MockSettings();
-      when(() => denied.authorizationStatus)
-          .thenReturn(AuthorizationStatus.denied);
-      final allowed = _MockSettings();
-      when(() => allowed.authorizationStatus)
-          .thenReturn(AuthorizationStatus.authorized);
-      when(() => messaging.getNotificationSettings())
-          .thenAnswer((_) async => denied);
-      auth.become('asha');
-      await push.start();
-      expect(registeredFor, isEmpty);
+    group('before notifications are allowed', () {
+      late AuthorizationStatus status;
 
-      when(() => messaging.getNotificationSettings())
-          .thenAnswer((_) async => allowed);
-      await push.start();
-      expect(registeredFor, ['asha']);
+      setUp(() {
+        final settings = _MockSettings();
+        when(() => settings.authorizationStatus).thenAnswer((_) => status);
+        when(() => messaging.getNotificationSettings())
+            .thenAnswer((_) async => settings);
+        when(() => messaging.requestPermission()).thenAnswer((_) async {
+          status = AuthorizationStatus.authorized;
+          return settings;
+        });
+      });
+
+      // Allowing them in the phone's settings tells the app nothing, so the
+      // server has to know the phone already.
+      for (final answer in [
+        AuthorizationStatus.notDetermined,
+        AuthorizationStatus.denied,
+      ]) {
+        test('signing in registers the phone all the same (${answer.name})',
+            () async {
+          status = answer;
+          auth.become('asha');
+          await push.start();
+
+          expect(registeredFor, ['asha']);
+          verify(() => messaging.onTokenRefresh).called(1);
+          verifyNever(() => messaging.requestPermission());
+        });
+      }
+
+      test('allowing them inside the app does not listen a second time',
+          () async {
+        status = AuthorizationStatus.notDetermined;
+        auth.become('asha');
+        await push.start();
+
+        expect(await push.requestPermissionAndRegister(), isTrue);
+        expect(registeredFor, isNotEmpty);
+        verify(() => messaging.onTokenRefresh).called(1);
+      });
     });
   });
 

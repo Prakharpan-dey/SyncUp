@@ -131,7 +131,6 @@ class _SyncUpAppState extends ConsumerState<SyncUpApp> {
       _deepLinks = DeepLinkHandler(ref.read(appRouterProvider))..init();
 
       // Registering the push token needs a signed-in account to attach it to.
-      // No-ops for guests and when permission has not been granted yet.
       if (ref.read(authViewModelProvider).status == AuthStatus.authenticated) {
         unawaited(ref.read(pushServiceProvider).start());
       }
