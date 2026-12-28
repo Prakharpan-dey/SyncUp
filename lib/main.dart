@@ -107,6 +107,7 @@ class _SyncUpAppState extends ConsumerState<SyncUpApp> {
         unawaited(
             ref.read(authViewModelProvider.notifier).refreshUserIfStale());
         unawaited(ref.read(pendingSignOutsProvider).deliver());
+        unawaited(ref.read(pushServiceProvider).retry());
       },
     );
     // Opened or signed out offline: catch up as soon as there is a connection.
@@ -117,6 +118,7 @@ class _SyncUpAppState extends ConsumerState<SyncUpApp> {
         .listen((_) {
       unawaited(ref.read(authViewModelProvider.notifier).refreshUserIfStale());
       unawaited(ref.read(pendingSignOutsProvider).deliver());
+      unawaited(ref.read(pushServiceProvider).retry());
     });
     Future.microtask(() async {
       await ref.read(authInterceptorProvider).loadToken();

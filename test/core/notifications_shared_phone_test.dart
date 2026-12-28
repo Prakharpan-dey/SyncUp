@@ -141,6 +141,124 @@ void main() {
     });
   });
 
+  group('a registration that failed', () {
+    late _MockMessaging messaging;
+    late _MockRepo repo;
+    late StreamController<String> newTokens;
+    late List<String> registered;
+    late _Auth auth;
+    late PushService push;
+    late bool online;
+    Completer<void>? slow;
+
+    setUp(() {
+      messaging = _MockMessaging();
+      repo = _MockRepo();
+      newTokens = StreamController<String>.broadcast();
+      registered = [];
+      auth = _Auth();
+      online = true;
+      slow = null;
+      when(() => messaging.getToken()).thenAnswer((_) async => 'this-phone');
+      when(() => messaging.getInitialMessage()).thenAnswer((_) async => null);
+      when(() => messaging.onTokenRefresh).thenAnswer((_) => newTokens.stream);
+
+      late ProviderContainer container;
+      when(() => repo.registerDevice(
+          fcmToken: any(named: 'fcmToken'),
+          platform: any(named: 'platform'))).thenAnswer((call) async {
+        final who = container.read(authViewModelProvider).user!.id;
+        await slow?.future;
+        if (!online) throw Exception('no connection');
+        registered.add('$who ${call.namedArguments[#fcmToken]}');
+      });
+      final service = Provider((ref) => PushService(ref, messaging: messaging));
+      container = ProviderContainer(overrides: [
+        authRepositoryProvider.overrideWithValue(repo),
+        authViewModelProvider.overrideWith(() => auth),
+      ]);
+      addTearDown(container.dispose);
+      container.read(authViewModelProvider);
+      push = container.read(service);
+    });
+
+    test('is tried again until it works, and then left alone', () async {
+      online = false;
+      auth.become('asha');
+      await push.start();
+      await push.retry();
+      expect(registered, isEmpty);
+
+      online = true;
+      await push.retry();
+      await push.retry();
+      expect(registered, ['asha this-phone']);
+      verify(() => messaging.onTokenRefresh).called(1);
+    });
+
+    test('because Google gave no token is tried again too', () async {
+      when(() => messaging.getToken()).thenThrow(Exception('unavailable'));
+      auth.become('asha');
+      await push.start();
+
+      when(() => messaging.getToken()).thenAnswer((_) async => null);
+      await push.retry();
+
+      when(() => messaging.getToken()).thenAnswer((_) async => 'this-phone');
+      await push.retry();
+      expect(registered, ['asha this-phone']);
+    });
+
+    test('for a token that changed later is tried again', () async {
+      auth.become('asha');
+      await push.start();
+      online = false;
+      newTokens.add('changed');
+      await pumpEventQueue();
+
+      online = true;
+      when(() => messaging.getToken()).thenAnswer((_) async => 'changed');
+      await push.retry();
+      expect(registered, ['asha this-phone', 'asha changed']);
+    });
+
+    // Signing out removed this phone from the account, so having registered
+    // before says nothing about now.
+    test('on signing back in is tried again', () async {
+      auth.become('asha');
+      await push.start();
+      auth.signOut();
+      online = false;
+      auth.become('asha');
+      await push.start();
+
+      online = true;
+      await push.retry();
+      expect(registered, ['asha this-phone', 'asha this-phone']);
+    });
+
+    test('is not tried for someone who has signed out', () async {
+      online = false;
+      auth.become('asha');
+      await push.start();
+      auth.signOut();
+      online = true;
+      await push.retry();
+      expect(registered, isEmpty);
+    });
+
+    test('is not doubled up while one is still on its way', () async {
+      slow = Completer<void>();
+      auth.become('asha');
+      final starting = push.start();
+      await pumpEventQueue();
+      await push.retry();
+      slow!.complete();
+      await starting;
+      expect(registered, ['asha this-phone']);
+    });
+  });
+
   group('reminders', () {
     late _MockNotifications notifications;
     late Set<int> scheduled;

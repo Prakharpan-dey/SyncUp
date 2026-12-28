@@ -54,6 +54,11 @@ class PushService {
   StreamSubscription<RemoteMessage>? _opened;
   bool _started = false;
 
+  /// Whose account this phone was last registered to. Null once another attempt
+  /// begins, so a failed one is not mistaken for the success before it.
+  String? _registeredFor;
+  int _registering = 0;
+
   /// Stands in for Firebase in tests, where there is none.
   final FirebaseMessaging? _testMessaging;
 
@@ -118,6 +123,17 @@ class PushService {
     }
   }
 
+  /// Registers this phone if the last attempt did not get through.
+  ///
+  /// Call when there may be a connection again. A failure used to be dropped,
+  /// and the phone got no notifications until the app was restarted.
+  Future<void> retry() async {
+    final auth = _ref.read(authViewModelProvider);
+    if (auth.status != AuthStatus.authenticated) return;
+    if (_registering > 0 || _registeredFor == auth.user?.id) return;
+    await start();
+  }
+
   /// Whether the OS currently allows notifications for this app.
   ///
   /// Every in-app preference is moot if this is false, so the preferences
@@ -154,6 +170,16 @@ class PushService {
   }
 
   Future<void> _registerCurrentToken(FirebaseMessaging messaging) async {
+    _registeredFor = null;
+    _registering++;
+    try {
+      await _readAndRegister(messaging);
+    } finally {
+      _registering--;
+    }
+  }
+
+  Future<void> _readAndRegister(FirebaseMessaging messaging) async {
     final String? token;
     try {
       token = await messaging.getToken();
@@ -170,17 +196,18 @@ class PushService {
 
   Future<void> _registerToken(String token) async {
     // Firebase can hand out a new token at any time, signed in or not.
-    if (_ref.read(authViewModelProvider).status != AuthStatus.authenticated) {
-      return;
-    }
+    final auth = _ref.read(authViewModelProvider);
+    if (auth.status != AuthStatus.authenticated) return;
+    _registeredFor = null;
     try {
       await _ref.read(authRepositoryProvider).registerDevice(
             fcmToken: token,
             platform: _platform,
           );
+      _registeredFor = auth.user?.id;
       debugPrint('Push: device registered');
     } catch (e) {
-      // Not fatal — the user simply will not receive pushes on this device.
+      // Not fatal: no pushes on this device until retry() gets through.
       debugPrint('Push: could not register device: $e');
     }
   }
