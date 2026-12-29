@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/neo_brutalism.dart';
+import '../../../../core/widgets/loading_skeleton.dart';
 import '../../../../core/auth/current_user.dart';
 import '../../../social/presentation/widgets/user_safety_actions.dart';
 import '../viewmodels/feed_viewmodel.dart';
@@ -39,9 +40,9 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
       }
     });
 
-    // Load initial feed
+    // The tap that opened this screen has usually asked already.
     Future.microtask(() {
-      ref.read(feedViewModelProvider.notifier).loadFeed();
+      ref.read(feedViewModelProvider.notifier).refreshIfStale(tab: 'friends');
     });
   }
 
@@ -125,7 +126,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen>
           // Feed content
           Expanded(
             child: state.isLoading && state.items.isEmpty
-                ? const Center(child: CircularProgressIndicator())
+                ? const LoadingSkeletonList()
                 : state.items.isEmpty
                     // Pullable too. It used to be a plain Column, so a feed
                     // that opened empty could never be refreshed and a

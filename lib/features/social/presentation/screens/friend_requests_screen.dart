@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/auth/current_user.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/neo_brutalism.dart';
+import '../../../../core/widgets/loading_skeleton.dart';
 import '../../../../core/widgets/user_avatar.dart';
 import '../../domain/entities/friendship.dart';
 import '../../../notifications/di/notification_providers.dart';
@@ -111,7 +112,7 @@ class _FriendRequestsScreenState extends ConsumerState<FriendRequestsScreen>
         children: [
           // Pending Requests tab
           _refreshable(state.isLoading && state.pendingRequests.isEmpty
-              ? const Center(child: CircularProgressIndicator())
+              ? const LoadingSkeletonList()
               : state.pendingRequests.isEmpty
                   ? _buildEmptyState(
                       context,
@@ -148,7 +149,7 @@ class _FriendRequestsScreenState extends ConsumerState<FriendRequestsScreen>
 
           // Friends tab
           _refreshable(state.isLoading && state.friends.isEmpty
-              ? const Center(child: CircularProgressIndicator())
+              ? const LoadingSkeletonList()
               : state.friends.isEmpty
                   ? _buildEmptyState(
                       context,

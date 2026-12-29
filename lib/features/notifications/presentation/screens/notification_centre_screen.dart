@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/neo_brutalism.dart';
+import '../../../../core/widgets/loading_skeleton.dart';
 import '../viewmodels/notification_viewmodel.dart';
 import '../widgets/notification_card.dart';
 
@@ -61,7 +62,7 @@ class _NotificationCentreScreenState
         ],
       ),
       body: state.isLoading && state.notifications.isEmpty
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingSkeletonList()
           // Pullable either way. The empty page was a plain Column, so it
           // could not be refreshed at all.
           : RefreshIndicator(

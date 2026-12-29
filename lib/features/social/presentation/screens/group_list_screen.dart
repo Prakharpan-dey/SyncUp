@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/auth/current_user.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/neo_brutalism.dart';
+import '../../../../core/widgets/loading_skeleton.dart';
 import '../../../../core/widgets/app_snack_bar.dart';
 import '../../domain/entities/group_invite.dart';
 import '../viewmodels/social_viewmodel.dart';
@@ -213,7 +214,7 @@ class _GroupListScreenState extends ConsumerState<GroupListScreen> {
           if (state.myInvites.isNotEmpty) _buildInvites(context, state, isDark),
           Expanded(
             child: state.isLoading && state.groups.isEmpty
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingSkeletonList()
           : state.groups.isEmpty
               ? _buildEmptyState(context, isDark)
               : ListView.separated(
